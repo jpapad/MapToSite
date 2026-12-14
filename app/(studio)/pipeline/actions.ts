@@ -10,6 +10,7 @@ import { rowToChangeRequest, rowToLead, rowToOutreachLog } from "@/lib/data/rows
 import { analyzeReviews } from "@/lib/providers/ai-demo-generator";
 import { createJsonLLM } from "@/lib/providers/json-llm";
 import { LeadProviderError, createLeadProvider } from "@/lib/providers/lead-provider";
+import { suggestReply, type ReplySuggestion } from "@/lib/providers/assistant";
 import { writeOutreachDraft } from "@/lib/providers/outreach-writer";
 import { demoUrl, getPublicBaseUrl } from "@/lib/urls";
 import { toNumber } from "@/lib/utils";
@@ -25,7 +26,12 @@ import {
   LeadUpdateInputSchema,
   OutreachLogInputSchema,
   computeNextFollowup,
+  type DemoAssistantMessage,
   type DemoChangeRequest,
+  DEMO_ASSISTANT_INTENTS,
+  DEMO_ASSISTANT_INTENT_LABELS,
+  OUTREACH_CHANNEL_LABELS,
+  OUTREACH_OUTCOME_LABELS,
   type OutreachLog,
   type ReviewTheme,
 } from "@/types/domain";
@@ -135,17 +141,34 @@ export interface LeadDetails {
   changeRequests: DemoChangeRequest[];
   topTheme: ReviewTheme | null;
   reviewSnippets: Array<{ author: string; rating: number; text: string }>;
+  /** Ερωτήσεις στον βοηθό του demo (κενό αν δεν έχει τρέξει το migration 005). */
+  assistantMessages: DemoAssistantMessage[];
+}
+
+function toAssistantMessage(row: Record<string, unknown>): DemoAssistantMessage {
+  const intent = String(row.intent);
+  return {
+    id: String(row.id),
+    lead_id: String(row.lead_id),
+    session_id: String(row.session_id),
+    question: String(row.question),
+    answer: String(row.answer),
+    intent: (DEMO_ASSISTANT_INTENTS as readonly string[]).includes(intent) ? (intent as DemoAssistantMessage["intent"]) : "other",
+    created_at: String(row.created_at),
+  };
 }
 
 export async function getLeadDetailsAction(leadId: string): Promise<ActionResult<LeadDetails>> {
   if (!z.uuid().safeParse(leadId).success) return fail("Μη έγκυρο lead.");
   const { supabase, workspace } = await requireWorkspace();
 
-  const [{ data: leadRow }, { data: logs }, { data: requests }, { data: demo }] = await Promise.all([
+  const [{ data: leadRow }, { data: logs }, { data: requests }, { data: demo }, { data: chat }] = await Promise.all([
     supabase.from("leads").select("*").eq("id", leadId).eq("workspace_id", workspace.id).maybeSingle(),
     supabase.from("outreach_logs").select("*").eq("lead_id", leadId).order("sent_at", { ascending: false }).limit(50),
     supabase.from("demo_change_requests").select("*").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(20),
     supabase.from("demos").select("content").eq("lead_id", leadId).eq("workspace_id", workspace.id).maybeSingle(),
+    // Χωρίς το migration 005 ο πίνακας δεν υπάρχει: το error αγνοείται και η λίστα μένει κενή.
+    supabase.from("demo_assistant_messages").select("*").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(30),
   ]);
   if (!leadRow) return fail("Το lead δεν βρέθηκε.");
   const lead = rowToLead(leadRow);
@@ -166,7 +189,63 @@ export async function getLeadDetailsAction(leadId: string): Promise<ActionResult
       .filter((r) => r.text.trim())
       .slice(0, 3)
       .map((r) => ({ author: r.author, rating: r.rating, text: r.text.slice(0, 220) })),
+    assistantMessages: (chat ?? []).map((r) => toAssistantMessage(r as Record<string, unknown>)),
   });
+}
+
+/* ========================================================================== */
+/* Βοηθός απαντήσεων                                                           */
+/* ========================================================================== */
+
+const ReplySuggestInputSchema = z.object({
+  leadId: z.uuid(),
+  message: z.string().trim().min(2, "Επικόλλησε την απάντηση του πελάτη").max(4000),
+  channel: z.enum(["whatsapp", "viber", "email", "phone", "sms", "in_person"]),
+});
+
+export async function suggestReplyAction(raw: unknown): Promise<ActionResult<{ suggestion: ReplySuggestion; model: string }>> {
+  const parsed = ReplySuggestInputSchema.safeParse(raw);
+  if (!parsed.success) return zodFail(parsed.error);
+  const { supabase, workspace } = await requireWorkspace();
+  if (workspace.reply_assistant_enabled === false) return fail("Ο βοηθός απαντήσεων είναι απενεργοποιημένος στις Ρυθμίσεις.");
+  const llm = createJsonLLM();
+  if (!llm) return fail("Το AI δεν είναι ρυθμισμένο (AI_PROVIDER και κλειδί στο .env.local).");
+
+  const [{ data: leadRow }, { data: demo }, { data: logs }, { data: chat }] = await Promise.all([
+    supabase.from("leads").select("*").eq("id", parsed.data.leadId).eq("workspace_id", workspace.id).maybeSingle(),
+    supabase.from("demos").select("is_published").eq("lead_id", parsed.data.leadId).eq("workspace_id", workspace.id).maybeSingle(),
+    supabase.from("outreach_logs").select("*").eq("lead_id", parsed.data.leadId).order("sent_at", { ascending: false }).limit(6),
+    supabase.from("demo_assistant_messages").select("*").eq("lead_id", parsed.data.leadId).order("created_at", { ascending: false }).limit(6),
+  ]);
+  if (!leadRow) return fail("Το lead δεν βρέθηκε.");
+  const lead = rowToLead(leadRow);
+
+  const history = [
+    ...(logs ?? []).map(rowToOutreachLog).map(
+      (l) =>
+        `${l.sent_at.slice(0, 10)} · ${OUTREACH_CHANNEL_LABELS[l.channel]} · ${OUTREACH_OUTCOME_LABELS[l.outcome]}${l.message_body ? ` · μήνυμά μας: «${l.message_body.slice(0, 300)}»` : ""}`,
+    ),
+    ...(chat ?? []).map((r) => toAssistantMessage(r as Record<string, unknown>)).map(
+      (m) => `${m.created_at.slice(0, 10)} · ρώτησε στο demo (${DEMO_ASSISTANT_INTENT_LABELS[m.intent]}): «${m.question.slice(0, 200)}»`,
+    ),
+  ];
+
+  const result = await suggestReply(llm, {
+    businessName: lead.name,
+    category: lead.category,
+    city: lead.city,
+    currentStage: lead.stage,
+    channel: parsed.data.channel,
+    customerMessage: parsed.data.message,
+    monthlyPrice: toNumber(workspace.default_monthly_price),
+    setupFee: toNumber(workspace.default_setup_fee),
+    senderName: workspace.sender_display_name,
+    notes: workspace.assistant_notes ?? null,
+    hasDemo: Boolean(demo?.is_published),
+    recentHistory: history,
+  });
+  if (!result.ok) return fail(result.warning);
+  return ok({ suggestion: result.suggestion, model: result.model }, `Πρόταση από ${llm.label}. Έλεγξέ την πριν τη στείλεις.`);
 }
 
 /* ========================================================================== */

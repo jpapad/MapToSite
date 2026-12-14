@@ -101,6 +101,7 @@ export default async function PipelinePage({
           senderName={workspace.sender_display_name ?? workspace.name}
           followupDays={workspace.followup_days}
           aiLabel={createJsonLLM()?.label ?? null}
+          replyAssistantEnabled={workspace.reply_assistant_enabled !== false}
           initialLeadId={typeof params.lead === "string" ? params.lead : null}
           initialFollowupOnly={params.filter === "followups"}
         />

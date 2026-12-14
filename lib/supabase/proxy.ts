@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "@/lib/env";
 
 /** Διαδρομές που δεν απαιτούν σύνδεση. */
-const PUBLIC_PREFIXES = ["/login", "/auth", "/d/", "/api/demo-events", "/api/photos", "/setup"];
+const PUBLIC_PREFIXES = ["/login", "/auth", "/d/", "/api/demo-events", "/api/photos", "/api/demo-assistant", "/setup"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p.replace(/\/$/, "") || pathname.startsWith(p));

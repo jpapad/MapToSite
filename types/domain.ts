@@ -1277,8 +1277,37 @@ export interface Workspace {
   followup_days: number;
   public_base_url: string | null;
   sender_display_name: string | null;
+  /** 005: βοηθός AI στα demos (απουσιάζουν αν δεν έχει τρέξει το migration) */
+  assistant_enabled?: boolean;
+  assistant_notes?: string | null;
+  reply_assistant_enabled?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** Θέμα ερώτησης στον βοηθό του demo. */
+export const DEMO_ASSISTANT_INTENTS = ["pricing", "features", "changes", "process", "wants_call", "not_interested", "other"] as const;
+export type DemoAssistantIntent = (typeof DEMO_ASSISTANT_INTENTS)[number];
+export const DEMO_ASSISTANT_INTENT_LABELS: Record<DemoAssistantIntent, string> = {
+  pricing: "Ρώτησε για τιμή",
+  features: "Τι περιλαμβάνει",
+  changes: "Αλλαγές στο demo",
+  process: "Πώς προχωράμε",
+  wants_call: "Θέλει τηλεφώνημα",
+  not_interested: "Δεν ενδιαφέρεται",
+  other: "Άλλη ερώτηση",
+};
+/** Intents που δείχνουν ενδιαφέρον (ζεστό lead). */
+export const HOT_ASSISTANT_INTENTS: readonly DemoAssistantIntent[] = ["pricing", "wants_call", "process"];
+
+export interface DemoAssistantMessage {
+  id: string;
+  lead_id: string;
+  session_id: string;
+  question: string;
+  answer: string;
+  intent: DemoAssistantIntent;
+  created_at: string;
 }
 
 export interface WorkspaceMember {

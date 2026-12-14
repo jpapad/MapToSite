@@ -52,6 +52,7 @@ export function PipelineBoard({
   senderName,
   followupDays,
   aiLabel,
+  replyAssistantEnabled = true,
   initialLeadId,
   initialFollowupOnly,
 }: {
@@ -60,6 +61,7 @@ export function PipelineBoard({
   baseUrl: string;
   senderName: string;
   aiLabel: string | null;
+  replyAssistantEnabled?: boolean;
   followupDays: number;
   initialLeadId: string | null;
   initialFollowupOnly: boolean;
@@ -628,6 +630,7 @@ export function PipelineBoard({
           demo={demos[openLead.id] ?? null}
           baseUrl={baseUrl}
           aiLabel={aiLabel}
+          replyAssistantEnabled={replyAssistantEnabled}
           senderName={senderName}
           followupDays={followupDays}
           onClose={() => setOpenLeadId(null)}

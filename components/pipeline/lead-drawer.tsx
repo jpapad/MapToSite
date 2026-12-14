@@ -14,6 +14,7 @@ import {
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge, ScorePill } from "@/components/ui/display";
 import { Drawer } from "@/components/ui/drawer";
+import { ReplyAssistantPanel } from "./reply-assistant";
 import { Checkbox, Field, FormMessage, Input, Select, Textarea } from "@/components/ui/form";
 import type { PipelineDemo, PipelineLead } from "@/lib/data/pipeline";
 import { cn, formatDateTimeEl, relativeTimeEl } from "@/lib/utils";
@@ -58,6 +59,7 @@ export function LeadDrawer({
   senderName,
   followupDays,
   aiLabel,
+  replyAssistantEnabled,
   onClose,
   onLeadChange,
   onStageChange,
@@ -69,11 +71,12 @@ export function LeadDrawer({
   followupDays: number;
   /** «Gemini» / «Claude», ή null αν το AI δεν είναι ρυθμισμένο */
   aiLabel: string | null;
+  replyAssistantEnabled: boolean;
   onClose: () => void;
   onLeadChange: (lead: PipelineLead) => void;
   onStageChange: (stage: LeadStage) => void;
 }) {
-  const [tab, setTab] = useState<"outreach" | "details">("outreach");
+  const [tab, setTab] = useState<"outreach" | "reply" | "details">("outreach");
   const [details, setDetails] = useState<LeadDetails | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -309,19 +312,41 @@ export function LeadDrawer({
         {message ? <FormMessage tone={message.tone}>{message.text}</FormMessage> : null}
 
         <div className="flex gap-1 border-b border-ink-800">
-          {(["outreach", "details"] as const).map((t) => (
+          {(["outreach", "reply", "details"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === t ? "border-accent text-ink-100" : "border-transparent text-ink-400 hover:text-ink-200")}
+              className={cn(
+                "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm",
+                tab === t ? (t === "reply" ? "border-ai text-ink-100" : "border-accent text-ink-100") : "border-transparent text-ink-400 hover:text-ink-200",
+              )}
             >
-              {t === "outreach" ? "Outreach" : "Στοιχεία & ιστορικό"}
+              {t === "outreach" ? "Outreach" : t === "reply" ? "Απάντηση με AI" : "Στοιχεία & ιστορικό"}
+              {t === "reply" && details?.assistantMessages.length ? (
+                <span className="tabular rounded-full bg-ai px-1.5 text-[10px] font-semibold text-ai-ink">{details.assistantMessages.length}</span>
+              ) : null}
             </button>
           ))}
         </div>
 
-        {tab === "outreach" ? (
+        {tab === "reply" ? (
+          <ReplyAssistantPanel
+            lead={lead}
+            aiLabel={aiLabel}
+            enabled={replyAssistantEnabled}
+            chat={details?.assistantMessages ?? null}
+            defaultChannel={channel}
+            onLeadChange={onLeadChange}
+            onStageChange={onStageChange}
+            onUseReply={(text, c) => {
+              setChannel(c);
+              setBodyEdit(text);
+              setOutcome("replied");
+              setTab("outreach");
+            }}
+          />
+        ) : tab === "outreach" ? (
           <div className="space-y-4">
             {lead.do_not_contact ? (
               <FormMessage>Το lead έχει σημειωθεί «Να μην επικοινωνήσω». Η αποστολή είναι απενεργοποιημένη.</FormMessage>

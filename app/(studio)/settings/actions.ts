@@ -40,3 +40,35 @@ export async function updateWorkspaceSettingsAction(raw: unknown): Promise<Actio
   revalidatePath("/", "layout");
   return ok(undefined, "Οι ρυθμίσεις αποθηκεύτηκαν.");
 }
+
+const AssistantSettingsSchema = z.object({
+  assistantEnabled: z.boolean(),
+  replyAssistantEnabled: z.boolean(),
+  assistantNotes: z.string().trim().max(4000, "Έως 4000 χαρακτήρες").nullish(),
+});
+
+/** Ρυθμίσεις βοηθών AI (migration 005). Ξεχωριστή action ώστε οι βασικές ρυθμίσεις να δουλεύουν και χωρίς το 005. */
+export async function updateAssistantSettingsAction(raw: unknown): Promise<ActionResult> {
+  const parsed = AssistantSettingsSchema.safeParse(raw);
+  if (!parsed.success) return zodFail(parsed.error);
+  const { supabase, workspace, role } = await requireWorkspace();
+  if (!canManageWorkspace(role)) return fail("Μόνο owner/admin μπορεί να αλλάξει τις ρυθμίσεις.");
+
+  const s = parsed.data;
+  const { error } = await supabase
+    .from("workspaces")
+    .update({
+      assistant_enabled: s.assistantEnabled,
+      reply_assistant_enabled: s.replyAssistantEnabled,
+      assistant_notes: s.assistantNotes || null,
+    })
+    .eq("id", workspace.id);
+  if (error) {
+    if (error.code === "42703" || error.code === "PGRST204") {
+      return fail("Τρέξε πρώτα το migration 005_ai_assistant.sql στο Supabase (SQL Editor).");
+    }
+    return fail("Η αποθήκευση απέτυχε.");
+  }
+  revalidatePath("/", "layout");
+  return ok(undefined, "Οι ρυθμίσεις του βοηθού αποθηκεύτηκαν.");
+}

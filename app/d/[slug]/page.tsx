@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { DemoAssistant } from "@/components/demo/demo-assistant";
 import { DemoRenderer } from "@/components/demo/demo-renderer";
+import { onAccentColor } from "@/components/demo/theme";
 import { ViewTracker } from "@/components/demo/tracking";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getRequestOrigin } from "@/lib/urls";
@@ -89,10 +91,22 @@ export default async function PublicDemoPage({
   // ?preview=1: προβολή από το studio χωρίς καταγραφή
   const track = query.preview !== "1";
 
+  // Βοηθός AI: μόνο αν είναι ενεργός στο workspace (χωρίς το migration 005 απλώς δεν εμφανίζεται).
+  const supabase = await createSupabaseServerClient();
+  const { data: assistant } = await supabase.rpc("get_demo_assistant", { p_slug: demo.slug });
+
   return (
     <>
       <DemoRenderer content={demo.content} slug={track ? demo.slug : null} />
       {track ? <ViewTracker slug={demo.slug} /> : null}
+      {assistant ? (
+        <DemoAssistant
+          slug={demo.slug}
+          businessName={demo.content.meta.businessName}
+          accent={demo.content.theme.primaryColor}
+          onAccent={onAccentColor(demo.content.theme.primaryColor)}
+        />
+      ) : null}
     </>
   );
 }

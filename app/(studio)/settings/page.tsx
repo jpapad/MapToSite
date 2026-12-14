@@ -5,6 +5,7 @@ import { canManageWorkspace, requireWorkspace } from "@/lib/auth/workspace";
 import { formatDateEl } from "@/lib/utils";
 import { WORKSPACE_ROLE_LABELS, type WorkspaceRole } from "@/types/domain";
 
+import { AssistantSettingsForm } from "./assistant-form";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Ρυθμίσεις" };
@@ -24,6 +25,11 @@ export default async function SettingsPage() {
       <Card className="p-6">
         <SectionTitle>Workspace</SectionTitle>
         <SettingsForm workspace={workspace} canEdit={canManageWorkspace(role)} />
+      </Card>
+
+      <Card className="p-6">
+        <SectionTitle aside={<span className="text-xs text-ai">AI</span>}>Βοηθοί επικοινωνίας</SectionTitle>
+        <AssistantSettingsForm workspace={workspace} canEdit={canManageWorkspace(role)} />
       </Card>
 
       <Card className="p-6">
