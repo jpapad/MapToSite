@@ -714,6 +714,11 @@ export const LeadCandidateSchema = z.object({
 
   quality_score: z.number().int().min(0).max(100),
   score_breakdown: ScoreBreakdownSchema,
+
+  /** Κύριος τύπος Google Places (π.χ. hair_salon). */
+  place_type: z.string().max(60).nullable().default(null),
+  /** Η τοποθεσία της αναζήτησης που έφερε το lead (για ομαδοποίηση στο pipeline). */
+  search_location: z.string().max(160).nullable().default(null),
 });
 export type LeadCandidate = z.infer<typeof LeadCandidateSchema>;
 
@@ -930,13 +935,29 @@ export function dedupeCandidates<T extends { dedupe_key: string }>(items: readon
 /* 9. ΑΝΑΖΗΤΗΣΗ & ΦΙΛΤΡΑ                                                      */
 /* ========================================================================== */
 
+const LatLngSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+
+/** Ορθογώνιο όρια περιοχής (viewport του Google). */
+export const SearchBoundsSchema = z.object({ low: LatLngSchema, high: LatLngSchema });
+export type SearchBounds = z.infer<typeof SearchBoundsSchema>;
+
 export const LeadSearchInputSchema = z.object({
   keyword: z.string().trim().min(2, "Δώσε κλάδο ή λέξη-κλειδί").max(120),
-  city: z.string().trim().min(2, "Δώσε πόλη ή περιοχή").max(120),
+  /** Τύπος Google Places (π.χ. hair_salon): φιλτράρει αυστηρά ανά κατηγορία. */
+  placeType: z
+    .string()
+    .regex(/^[a-z0-9_]{2,60}$/)
+    .optional(),
+  /** Ετικέτα τοποθεσίας, π.χ. «Λάρισα» ή «Αμπελόκηποι, Αθήνα». */
+  city: z.string().trim().min(2, "Δώσε πόλη ή περιοχή").max(160),
   area: z.string().trim().max(120).optional(),
+  /** Όρια της περιοχής από την αυτόματη συμπλήρωση: η αναζήτηση μένει μέσα σε αυτά. */
+  bounds: SearchBoundsSchema.optional(),
   radiusKm: z.number().min(0.5).max(50).optional(),
-  center: z.object({ lat: z.number(), lng: z.number() }).optional(),
-  limit: z.number().int().min(1).max(60).default(20),
+  center: LatLngSchema.optional(),
+  /** Χωρίζει την περιοχή σε τμήματα, για πόλεις με πάνω από 60 αποτελέσματα. */
+  deepScan: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).default(20),
 });
 export type LeadSearchInput = z.infer<typeof LeadSearchInputSchema>;
 
@@ -1173,6 +1194,13 @@ export const DemoContentSchema = z.object({
     title: z.string().max(100),
     images: z.array(z.object({ url: z.string().max(2000), alt: z.string().max(160) })).max(12),
   }),
+  /** Βήματα «Πώς δουλεύουμε» (προαιρετικό — παλιά demos δεν το έχουν). */
+  process: z
+    .object({
+      title: z.string().max(100),
+      steps: z.array(z.object({ title: z.string().min(1).max(70), description: z.string().max(220) })).max(4),
+    })
+    .nullish(),
   faq: z.object({
     title: z.string().max(100),
     items: z.array(DemoFaqSchema).max(10),

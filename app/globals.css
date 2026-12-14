@@ -83,6 +83,43 @@ body {
 .demo-root[data-surface="dark"] {
   color-scheme: dark;
 }
+.demo-root {
+  scroll-behavior: smooth;
+}
+.demo-root ::selection {
+  background: color-mix(in srgb, var(--demo-accent) 35%, transparent);
+}
+/* Ήπια εμφάνιση ενοτήτων στο scroll (μόνο όπου υποστηρίζεται, χωρίς JS) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .demo-reveal {
+      animation: demo-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
+  .demo-kenburns {
+    animation: demo-kenburns 18s ease-out both;
+  }
+}
+@keyframes demo-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes demo-kenburns {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
 
 /* Χάρτης ευκαιριών (MapLibre) σε σκούρο θέμα */
 .maplibregl-map {

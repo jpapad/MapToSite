@@ -2,8 +2,14 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 
-import { submitChangeRequestAction, type ChangeRequestState } from "@/app/d/[slug]/actions";
-import { CHANGE_REQUEST_TYPES, CHANGE_REQUEST_TYPE_LABELS } from "@/types/domain";
+import {
+  submitChangeRequestAction,
+  type ChangeRequestState,
+} from "@/app/d/[slug]/actions";
+import {
+  CHANGE_REQUEST_TYPES,
+  CHANGE_REQUEST_TYPE_LABELS,
+} from "@/types/domain";
 
 import { sendDemoEvent } from "./tracking";
 
@@ -25,7 +31,10 @@ export function ChangeRequestDialog({
   triggerStyle?: React.CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState<ChangeRequestState, FormData>(submitChangeRequestAction, { status: "idle" });
+  const [state, action, pending] = useActionState<ChangeRequestState, FormData>(
+    submitChangeRequestAction,
+    { status: "idle" },
+  );
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -40,7 +49,11 @@ export function ChangeRequestDialog({
     const onHash = () => {
       if (window.location.hash === "#request") {
         setOpen(true);
-        history.replaceState(null, "", window.location.pathname + window.location.search);
+        history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search,
+        );
       }
     };
     onHash();
@@ -58,7 +71,12 @@ export function ChangeRequestDialog({
 
   return (
     <>
-      <button type="button" onClick={openDialog} className={triggerClassName} style={triggerStyle}>
+      <button
+        type="button"
+        onClick={openDialog}
+        className={triggerClassName}
+        style={triggerStyle}
+      >
         {triggerLabel}
       </button>
       <dialog
@@ -69,14 +87,23 @@ export function ChangeRequestDialog({
         <div className="p-6 sm:p-8">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-semibold" style={{ fontFamily: "var(--demo-font-heading)" }}>
+              <h2
+                className="text-2xl font-semibold"
+                style={{ fontFamily: "var(--demo-font-heading)" }}
+              >
                 Σας αρέσει η σελίδα;
               </h2>
               <p className="mt-1 text-sm text-[var(--demo-muted)]">
-                Πείτε μας τι θέλετε να αλλάξει για το «{businessName}» ή ζητήστε να ανέβει online με δικό σας domain.
+                Πείτε μας τι θέλετε να αλλάξει για το «{businessName}» ή ζητήστε
+                να ανέβει online με δικό σας domain.
               </p>
             </div>
-            <button type="button" onClick={() => setOpen(false)} aria-label="Κλείσιμο" className="text-xl text-[var(--demo-muted)]">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Κλείσιμο"
+              className="text-xl text-[var(--demo-muted)]"
+            >
               ✕
             </button>
           </div>
@@ -100,7 +127,12 @@ export function ChangeRequestDialog({
               <div className="absolute left-[-9999px]" aria-hidden>
                 <label>
                   Website
-                  <input type="text" name="website" tabIndex={-1} autoComplete="off" />
+                  <input
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                  />
                 </label>
               </div>
               <fieldset className="grid grid-cols-2 gap-2">
@@ -110,30 +142,81 @@ export function ChangeRequestDialog({
                     key={type}
                     className="flex cursor-pointer items-center gap-2 rounded-[calc(var(--demo-radius)*0.6)] border border-[var(--demo-border)] px-3 py-2 text-sm has-[:checked]:border-[var(--demo-accent)] has-[:checked]:bg-[color-mix(in_srgb,var(--demo-accent)_10%,transparent)]"
                   >
-                    <input type="radio" name="requestType" value={type} defaultChecked={i === 0} className="accent-[var(--demo-accent)]" />
+                    <input
+                      type="radio"
+                      name="requestType"
+                      value={type}
+                      defaultChecked={i === 0}
+                      className="accent-[var(--demo-accent)]"
+                    />
                     {CHANGE_REQUEST_TYPE_LABELS[type]}
                   </label>
                 ))}
               </fieldset>
               <div>
-                <textarea name="message" required minLength={5} maxLength={4000} rows={4} placeholder="Π.χ. Θέλω να αλλάξει το ωράριο και να μπουν δικές μου φωτογραφίες…" className={input} />
-                {state.fieldErrors?.message ? <p className="mt-1 text-sm text-red-600">{state.fieldErrors.message}</p> : null}
+                <textarea
+                  name="message"
+                  required
+                  minLength={5}
+                  maxLength={4000}
+                  rows={4}
+                  placeholder="Π.χ. Θέλω να αλλάξει το ωράριο και να μπουν δικές μου φωτογραφίες…"
+                  className={input}
+                />
+                {state.fieldErrors?.message ? (
+                  <p className="mt-1 text-sm text-red-600">
+                    {state.fieldErrors.message}
+                  </p>
+                ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
-                <input name="name" placeholder="Όνομα" maxLength={120} className={input} autoComplete="name" />
-                <input name="phone" placeholder="Τηλέφωνο" maxLength={40} className={input} autoComplete="tel" inputMode="tel" />
-                <input name="email" type="email" placeholder="Email" maxLength={200} className={input} autoComplete="email" />
+                <input
+                  name="name"
+                  placeholder="Όνομα"
+                  maxLength={120}
+                  className={input}
+                  autoComplete="name"
+                />
+                <input
+                  name="phone"
+                  placeholder="Τηλέφωνο"
+                  maxLength={40}
+                  className={input}
+                  autoComplete="tel"
+                  inputMode="tel"
+                />
+                <input
+                  name="email"
+                  type="email"
+                  placeholder="Email"
+                  maxLength={200}
+                  className={input}
+                  autoComplete="email"
+                />
               </div>
-              {state.fieldErrors?.phone ? <p className="text-sm text-red-600">{state.fieldErrors.phone}</p> : null}
-              {state.status === "error" && state.message ? <p className="text-sm text-red-600">{state.message}</p> : null}
+              {state.fieldErrors?.phone ? (
+                <p className="text-sm text-red-600">
+                  {state.fieldErrors.phone}
+                </p>
+              ) : null}
+              {state.status === "error" && state.message ? (
+                <p className="text-sm text-red-600">{state.message}</p>
+              ) : null}
               <button
                 type="submit"
                 disabled={pending || !slug}
                 className="w-full rounded-[calc(var(--demo-radius)*0.6)] bg-[var(--demo-accent)] px-4 py-3 font-semibold text-[var(--demo-on-accent)] disabled:opacity-60"
               >
-                {!slug ? "Διαθέσιμο στη δημοσιευμένη σελίδα" : pending ? "Αποστολή…" : "Αποστολή"}
+                {!slug
+                  ? "Διαθέσιμο στη δημοσιευμένη σελίδα"
+                  : pending
+                    ? "Αποστολή…"
+                    : "Αποστολή"}
               </button>
-              <p className="text-center text-xs text-[var(--demo-muted)]">Τα στοιχεία σας χρησιμοποιούνται μόνο για να επικοινωνήσουμε μαζί σας.</p>
+              <p className="text-center text-xs text-[var(--demo-muted)]">
+                Τα στοιχεία σας χρησιμοποιούνται μόνο για να επικοινωνήσουμε
+                μαζί σας.
+              </p>
             </form>
           )}
         </div>

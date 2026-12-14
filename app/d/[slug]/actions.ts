@@ -9,10 +9,16 @@ export interface ChangeRequestState {
   fieldErrors?: Record<string, string>;
 }
 
-export async function submitChangeRequestAction(_prev: ChangeRequestState, formData: FormData): Promise<ChangeRequestState> {
+export async function submitChangeRequestAction(
+  _prev: ChangeRequestState,
+  formData: FormData,
+): Promise<ChangeRequestState> {
   // Honeypot: τα bots συμπληρώνουν το κρυφό πεδίο — απαντάμε «επιτυχία» χωρίς αποθήκευση.
   if (String(formData.get("website") ?? "").length > 0) {
-    return { status: "success", message: "Ευχαριστούμε! Λάβαμε το μήνυμά σας." };
+    return {
+      status: "success",
+      message: "Ευχαριστούμε! Λάβαμε το μήνυμά σας.",
+    };
   }
 
   const parsed = ChangeRequestInputSchema.safeParse({
@@ -25,8 +31,13 @@ export async function submitChangeRequestAction(_prev: ChangeRequestState, formD
   });
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
-    for (const issue of parsed.error.issues) fieldErrors[issue.path.join(".")] ??= issue.message;
-    return { status: "error", message: "Έλεγξε τα στοιχεία της φόρμας.", fieldErrors };
+    for (const issue of parsed.error.issues)
+      fieldErrors[issue.path.join(".")] ??= issue.message;
+    return {
+      status: "error",
+      message: "Έλεγξε τα στοιχεία της φόρμας.",
+      fieldErrors,
+    };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -41,11 +52,22 @@ export async function submitChangeRequestAction(_prev: ChangeRequestState, formD
 
   if (error) {
     if (error.code === "P0001") {
-      return { status: "error", message: "Έχουν σταλεί πολλά μηνύματα πρόσφατα. Δοκιμάστε ξανά σε λίγο ή καλέστε μας." };
+      return {
+        status: "error",
+        message:
+          "Έχουν σταλεί πολλά μηνύματα πρόσφατα. Δοκιμάστε ξανά σε λίγο ή καλέστε μας.",
+      };
     }
     console.error("[demo] change request failed", error);
-    return { status: "error", message: "Δεν ήταν δυνατή η αποστολή. Δοκιμάστε ξανά." };
+    return {
+      status: "error",
+      message: "Δεν ήταν δυνατή η αποστολή. Δοκιμάστε ξανά.",
+    };
   }
 
-  return { status: "success", message: "Ευχαριστούμε! Λάβαμε το μήνυμά σας και θα επικοινωνήσουμε σύντομα." };
+  return {
+    status: "success",
+    message:
+      "Ευχαριστούμε! Λάβαμε το μήνυμά σας και θα επικοινωνήσουμε σύντομα.",
+  };
 }

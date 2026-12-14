@@ -6,6 +6,8 @@ import { useMemo, useState, useTransition } from "react";
 import { saveLeadsAction, searchLeadsAction, type SearchLeadsData } from "@/app/(studio)/hunter/actions";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, ScorePill, type Tone } from "@/components/ui/display";
+import { CategoryPicker, type CategoryValue } from "@/components/hunter/category-picker";
+import { LocationPicker, type LocationValue } from "@/components/hunter/location-picker";
 import { Checkbox, Field, FormMessage, Input, Select } from "@/components/ui/form";
 import { cn } from "@/lib/utils";
 import {
@@ -20,29 +22,6 @@ import {
   applyLeadFilters,
   formatRatingEl,
 } from "@/types/domain";
-
-const KEYWORD_SUGGESTIONS = [
-  "Συνεργεία Αυτοκινήτων",
-  "Φανοποιεία",
-  "Ηλεκτρολόγοι Αυτοκινήτων",
-  "Φυσικοθεραπευτήρια",
-  "Οδοντίατροι",
-  "Κέντρα Αισθητικής",
-  "Ταβέρνες",
-  "Μεζεδοπωλεία",
-  "Καφέ",
-  "Φούρνοι",
-  "Κομμωτήρια",
-  "Κουρεία",
-  "Λογιστικά Γραφεία",
-  "Υδραυλικοί",
-  "Γυμναστήρια",
-];
-
-const CITY_SUGGESTIONS = [
-  "Αθήνα", "Θεσσαλονίκη", "Πάτρα", "Ηράκλειο", "Λάρισα", "Βόλος", "Ιωάννινα", "Χανιά", "Καλαμάτα", "Πειραιάς",
-  "Ρόδος", "Κέρκυρα", "Σέρρες", "Καβάλα", "Τρίκαλα", "Λαμία", "Χαλκίδα", "Κομοτηνή", "Αλεξανδρούπολη", "Κατερίνη",
-];
 
 const WEBSITE_TONES: Record<WebsiteStatus, Tone> = {
   none: "accent",
@@ -68,10 +47,16 @@ function scoreTitle(c: LeadCandidate): string {
 }
 
 export function HunterClient() {
-  const [keyword, setKeyword] = useState("");
-  const [city, setCity] = useState("");
-  const [area, setArea] = useState("");
+  const [category, setCategory] = useState<CategoryValue>({ keyword: "", placeType: null });
+  const [location, setLocation] = useState<LocationValue>({ label: "", resolved: null });
   const [limit, setLimit] = useState(20);
+  const [deepScan, setDeepScan] = useState(false);
+
+  const grid = location.resolved?.grid ?? 1;
+  const canDeepScan = Boolean(location.resolved?.bounds) && grid > 1;
+  const deep = deepScan && canDeepScan;
+  const limitOptions = deep ? [60, 100, 200] : [20, 40, 60];
+  const effectiveLimit = limitOptions.includes(limit) ? limit : limitOptions[0];
 
   const [data, setData] = useState<SearchLeadsData | null>(null);
   const [existing, setExisting] = useState<Set<string>>(new Set());
@@ -132,7 +117,15 @@ export function HunterClient() {
     setError(null);
     setNotice(null);
     startSearch(async () => {
-      const result = await searchLeadsAction({ keyword, city, area: area || undefined, limit });
+      const result = await searchLeadsAction({
+        keyword: category.keyword.trim(),
+        placeType: category.placeType ?? undefined,
+        city: location.label.trim(),
+        bounds: location.resolved?.bounds ?? undefined,
+        center: location.resolved?.center ?? undefined,
+        deepScan: deep || undefined,
+        limit: effectiveLimit,
+      });
       if (!result.ok) {
         setError(result.fieldErrors ? Object.values(result.fieldErrors)[0]?.[0] ?? result.error : result.error);
         return;
@@ -182,38 +175,45 @@ export function HunterClient() {
   return (
     <div className="space-y-6">
       {/* Αναζήτηση */}
-      <form onSubmit={runSearch} className="grid gap-4 rounded-lg border border-ink-700 bg-ink-900 p-5 md:grid-cols-[2fr_1.4fr_1.2fr_0.7fr_auto] md:items-end">
-        <Field label="Κλάδος / Keyword" htmlFor="kw">
-          <Input id="kw" list="kw-list" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="π.χ. Συνεργεία Αυτοκινήτων" required minLength={2} />
-          <datalist id="kw-list">
-            {KEYWORD_SUGGESTIONS.map((k) => (
-              <option key={k} value={k} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label="Πόλη" htmlFor="city">
-          <Input id="city" list="city-list" value={city} onChange={(e) => setCity(e.target.value)} placeholder="π.χ. Λάρισα" required minLength={2} />
-          <datalist id="city-list">
-            {CITY_SUGGESTIONS.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label="Περιοχή (προαιρετικά)" htmlFor="area">
-          <Input id="area" value={area} onChange={(e) => setArea(e.target.value)} placeholder="π.χ. Καλαμαριά" />
-        </Field>
-        <Field label="Όριο" htmlFor="limit">
-          <Select id="limit" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-            {[10, 20, 40, 60].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Button type="submit" size="md" loading={searching} className="h-10">
-          Αναζήτηση
-        </Button>
+      <form onSubmit={runSearch} className="flex flex-col gap-4 rounded-[22px] border border-ink-800 bg-ink-900 p-5">
+        <div className="grid gap-4 md:grid-cols-[1.6fr_1.4fr_0.6fr_auto] md:items-end">
+          <Field label="Κατηγορία" htmlFor="kw">
+            <CategoryPicker value={category} onChange={setCategory} />
+          </Field>
+          <Field label="Τοποθεσία" htmlFor="city">
+            <LocationPicker
+              value={location}
+              onChange={(v) => {
+                setLocation(v);
+                if (!v.resolved) setDeepScan(false);
+              }}
+            />
+          </Field>
+          <Field label="Αποτελέσματα" htmlFor="limit">
+            <Select id="limit" value={effectiveLimit} onChange={(e) => setLimit(Number(e.target.value))}>
+              {limitOptions.map((n) => (
+                <option key={n} value={n}>
+                  έως {n}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button type="submit" size="md" loading={searching} className="h-10" disabled={category.keyword.trim().length < 2 || location.label.trim().length < 2}>
+            Αναζήτηση
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-400">
+          <span>
+            {category.placeType ? "Μόνο επιχειρήσεις αυτής της κατηγορίας στο Google." : category.keyword.trim() ? "Ελεύθερη αναζήτηση με λέξεις (λιγότερο ακριβής)." : "Διάλεξε κατηγορία από τη λίστα για ακριβή αποτελέσματα."}{" "}
+            {location.resolved?.bounds ? "Μέσα στα όρια της περιοχής." : location.label.trim() ? "Διάλεξε τοποθεσία από τη λίστα για αναζήτηση μέσα στα όριά της." : ""}
+          </span>
+          {canDeepScan ? (
+            <label className="flex items-center gap-2 text-ink-200">
+              <Checkbox checked={deepScan} onChange={(e) => setDeepScan(e.target.checked)} />
+              Σάρωση σε βάθος · {grid * grid} τμήματα (έως {Math.min(40, grid * grid * 3)} κλήσεις API)
+            </label>
+          ) : null}
+        </div>
       </form>
 
       <FormMessage>{error}</FormMessage>
@@ -269,13 +269,13 @@ export function HunterClient() {
               </div>
             </div>
             <Field label={`Ελάχ. κριτικές: ${minReviews}`} htmlFor="minReviews">
-              <input id="minReviews" type="range" min={0} max={100} step={5} value={minReviews} onChange={(e) => setMinReviews(Number(e.target.value))} className="accent-[#d7ff4d]" />
+              <input id="minReviews" type="range" min={0} max={100} step={5} value={minReviews} onChange={(e) => setMinReviews(Number(e.target.value))} className="accent-[var(--color-accent)]" />
             </Field>
             <Field label={`Ελάχ. βαθμολογία: ${minRating ? formatRatingEl(minRating) : "—"}`} htmlFor="minRating">
-              <input id="minRating" type="range" min={0} max={5} step={0.1} value={minRating} onChange={(e) => setMinRating(Number(e.target.value))} className="accent-[#d7ff4d]" />
+              <input id="minRating" type="range" min={0} max={5} step={0.1} value={minRating} onChange={(e) => setMinRating(Number(e.target.value))} className="accent-[var(--color-accent)]" />
             </Field>
             <Field label={`Ελάχ. score: ${minScore}`} htmlFor="minScore">
-              <input id="minScore" type="range" min={0} max={100} step={5} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="accent-[#d7ff4d]" />
+              <input id="minScore" type="range" min={0} max={100} step={5} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="accent-[var(--color-accent)]" />
             </Field>
             <div className="space-y-2 text-sm text-ink-300">
               <label className="flex items-center gap-2">
@@ -297,8 +297,8 @@ export function HunterClient() {
           <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink-400">
-                <span className="tabular font-semibold text-ink-100">{visible.length}</span> από {data.candidates.length} αποτελέσματα ·{" "}
-                «{data.meta.query}»
+                <span className="tabular font-semibold text-ink-100">{visible.length}</span> από {data.candidates.length} αποτελέσματα · «{data.meta.query}»
+                {data.meta.apiCalls ? <span className="text-ink-500"> · {data.meta.apiCalls} {data.meta.apiCalls === 1 ? "κλήση" : "κλήσεις"} API</span> : null}
               </p>
               <div className="flex items-center gap-2">
                 <Select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="h-8 w-auto text-xs" aria-label="Ταξινόμηση">
@@ -414,7 +414,7 @@ export function HunterClient() {
       ) : (
         <EmptyState
           title="Ξεκίνα μια αναζήτηση"
-          description="Δοκίμασε π.χ. «Συνεργεία Αυτοκινήτων» στη «Λάρισα». Με τον mock πάροχο τα αποτελέσματα είναι δοκιμαστικά και δωρεάν."
+          description="Διάλεξε κατηγορία (π.χ. «Κομμωτήριο») και τοποθεσία (π.χ. «Λάρισα» ή «Αμπελόκηποι, Αθήνα»)."
         />
       )}
     </div>

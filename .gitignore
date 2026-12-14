@@ -40,3 +40,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# αρχεία μεταβλητών με άλλα ονόματα (π.χ. για import στο Vercel)
+env.*
+*.env
+!.env.example

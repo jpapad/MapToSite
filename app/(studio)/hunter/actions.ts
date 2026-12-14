@@ -5,7 +5,9 @@ import { z } from "zod";
 
 import { fail, ok, zodFail, type ActionResult } from "@/lib/actions";
 import { requireWorkspace } from "@/lib/auth/workspace";
-import { createLeadProvider, LeadProviderError, type LeadSearchResult } from "@/lib/providers/lead-provider";
+import { isKnownPlaceType } from "@/lib/data/place-types";
+import { createLeadProvider, LeadProviderError, deepScanGrid, type LeadSearchResult } from "@/lib/providers/lead-provider";
+import { resolveLocation, suggestLocations, type LocationSuggestion, type ResolvedLocation } from "@/lib/providers/places-locations";
 import { LeadCandidateSchema, LeadSearchInputSchema, scoreLead, type LeadCandidate } from "@/types/domain";
 
 export interface SearchLeadsData {
@@ -18,6 +20,7 @@ export interface SearchLeadsData {
 export async function searchLeadsAction(input: unknown): Promise<ActionResult<SearchLeadsData>> {
   const parsed = LeadSearchInputSchema.safeParse(input);
   if (!parsed.success) return zodFail(parsed.error);
+  if (parsed.data.placeType && !isKnownPlaceType(parsed.data.placeType)) return fail("Άγνωστη κατηγορία.");
 
   const { supabase, workspace } = await requireWorkspace();
 
@@ -36,6 +39,9 @@ export async function searchLeadsAction(input: unknown): Promise<ActionResult<Se
     return fail("Η αναζήτηση απέτυχε. Δοκίμασε ξανά σε λίγο.");
   }
 
+  // Η τοποθεσία της αναζήτησης μένει στο lead, για ομαδοποίηση στο pipeline.
+  result = { ...result, candidates: result.candidates.map((c) => ({ ...c, search_location: parsed.data.city })) };
+
   const keys = result.candidates.map((c) => c.dedupe_key);
   let existingKeys: string[] = [];
   if (keys.length) {
@@ -50,7 +56,7 @@ export async function searchLeadsAction(input: unknown): Promise<ActionResult<Se
   return ok({ candidates: result.candidates, existingKeys, meta: result.meta, providerLabel });
 }
 
-const SaveLeadsSchema = z.array(LeadCandidateSchema).min(1, "Επίλεξε τουλάχιστον ένα lead").max(60);
+const SaveLeadsSchema = z.array(LeadCandidateSchema).min(1, "Επίλεξε τουλάχιστον ένα lead").max(100, "Αποθήκευσε έως 100 leads τη φορά.");
 
 /** Τρέχει async εργασίες με όριο ταυτόχρονων κλήσεων (σεβασμός rate limits παρόχου). */
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -118,6 +124,9 @@ export async function saveLeadsAction(input: unknown): Promise<ActionResult<Save
 
   if (error) {
     console.error("[hunter] insert failed", error);
+    if (error.code === "42703" || error.code === "PGRST204") {
+      return fail("Λείπουν νέες στήλες στη βάση: τρέξε το migration 004_search_taxonomy.sql στο Supabase (SQL Editor).");
+    }
     return fail("Η αποθήκευση απέτυχε. Δοκίμασε ξανά.");
   }
 
@@ -128,4 +137,42 @@ export async function saveLeadsAction(input: unknown): Promise<ActionResult<Save
     { inserted, skipped: rows.length - inserted, enrichFailed },
     `Αποθηκεύτηκαν ${inserted} leads${rows.length - inserted ? ` · ${rows.length - inserted} υπήρχαν ήδη` : ""}.`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Τοποθεσίες (αυτόματη συμπλήρωση Google)
+// ---------------------------------------------------------------------------
+
+const SuggestSchema = z.object({ input: z.string().trim().min(2).max(80), sessionToken: z.uuid() });
+
+export async function suggestLocationsAction(input: unknown): Promise<ActionResult<LocationSuggestion[]>> {
+  const parsed = SuggestSchema.safeParse(input);
+  if (!parsed.success) return ok([]);
+  await requireWorkspace();
+  try {
+    return ok(await suggestLocations(parsed.data.input, parsed.data.sessionToken));
+  } catch (error) {
+    console.error("[hunter] autocomplete failed", error);
+    return fail("Η αναζήτηση τοποθεσίας δεν απάντησε.");
+  }
+}
+
+const ResolveSchema = z.object({ placeId: z.string().min(5).max(300), sessionToken: z.uuid(), label: z.string().trim().min(1).max(160) });
+
+export interface ResolvedLocationData extends ResolvedLocation {
+  /** Πόσα τμήματα θα έχει μια σάρωση σε βάθος (1 = δεν χρειάζεται). */
+  grid: number;
+}
+
+export async function resolveLocationAction(input: unknown): Promise<ActionResult<ResolvedLocationData>> {
+  const parsed = ResolveSchema.safeParse(input);
+  if (!parsed.success) return zodFail(parsed.error);
+  await requireWorkspace();
+  try {
+    const loc = await resolveLocation(parsed.data.placeId, parsed.data.sessionToken, parsed.data.label);
+    return ok({ ...loc, grid: loc.bounds ? deepScanGrid(loc.bounds) : 1 });
+  } catch (error) {
+    console.error("[hunter] resolve location failed", error);
+    return fail("Δεν βρέθηκαν τα όρια της περιοχής.");
+  }
 }

@@ -5,7 +5,12 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/display";
 import { requireWorkspace } from "@/lib/auth/workspace";
 import { createJsonLLM } from "@/lib/providers/json-llm";
-import { PIPELINE_LEAD_COLUMNS, type PipelineDemo, type PipelineLead } from "@/lib/data/pipeline";
+import {
+  PIPELINE_LEAD_COLUMNS,
+  PIPELINE_LEAD_COLUMNS_BASE,
+  type PipelineDemo,
+  type PipelineLead,
+} from "@/lib/data/pipeline";
 import { getPublicBaseUrl } from "@/lib/urls";
 import { toNumber } from "@/lib/utils";
 
@@ -14,22 +19,37 @@ export const maxDuration = 120;
 
 export const metadata: Metadata = { title: "Pipeline" };
 
-export default async function PipelinePage({ searchParams }: PageProps<"/pipeline">) {
+export default async function PipelinePage({
+  searchParams,
+}: PageProps<"/pipeline">) {
   const params = await searchParams;
   const { supabase, workspace } = await requireWorkspace();
 
-  const { data: leadRows, error } = await supabase
-    .from("leads")
-    .select(PIPELINE_LEAD_COLUMNS)
-    .eq("workspace_id", workspace.id)
-    .order("quality_score", { ascending: false })
-    .limit(1000);
+  const queryLeads = (columns: string) =>
+    supabase
+      .from("leads")
+      .select(columns)
+      .eq("workspace_id", workspace.id)
+      .order("quality_score", { ascending: false })
+      .limit(1000);
+  let { data: leadRows, error } = await queryLeads(PIPELINE_LEAD_COLUMNS);
+  // Χωρίς το migration 004 οι νέες στήλες δεν υπάρχουν: φόρτωσε χωρίς αυτές.
+  if (error && (error.code === "42703" || error.code === "PGRST204")) {
+    ({ data: leadRows, error } = await queryLeads(PIPELINE_LEAD_COLUMNS_BASE));
+  }
   if (error) throw new Error(error.message);
 
-  const leads: PipelineLead[] = (leadRows ?? []).map((row) => ({
+  const leads: PipelineLead[] = (
+    (leadRows ?? []) as unknown as Array<Record<string, unknown>>
+  ).map((row) => ({
     ...(row as unknown as PipelineLead),
+    place_type: (row.place_type as string | null | undefined) ?? null,
+    search_location: (row.search_location as string | null | undefined) ?? null,
     rating: row.rating === null ? null : toNumber(row.rating),
-    estimated_deal_value: row.estimated_deal_value === null ? null : toNumber(row.estimated_deal_value),
+    estimated_deal_value:
+      row.estimated_deal_value === null
+        ? null
+        : toNumber(row.estimated_deal_value),
     quality_score: toNumber(row.quality_score),
     review_count: toNumber(row.review_count),
   }));
@@ -57,13 +77,21 @@ export default async function PipelinePage({ searchParams }: PageProps<"/pipelin
         eyebrow="Pipeline"
         title="Από το lead στον πελάτη"
         description="Σύρε τις κάρτες ανάμεσα στα στάδια. Άνοιξε μια κάρτα για outreach, σημειώσεις και follow-ups."
-        actions={<ButtonLink href="/hunter" variant="primary">+ Νέα leads</ButtonLink>}
+        actions={
+          <ButtonLink href="/hunter" variant="primary">
+            + Νέα leads
+          </ButtonLink>
+        }
       />
       {leads.length === 0 ? (
         <EmptyState
           title="Το pipeline είναι άδειο"
           description="Βρες επιχειρήσεις χωρίς website από τον Lead Hunter και αποθήκευσέ τες εδώ."
-          action={<ButtonLink href="/hunter" variant="primary">Άνοιγμα Lead Hunter</ButtonLink>}
+          action={
+            <ButtonLink href="/hunter" variant="primary">
+              Άνοιγμα Lead Hunter
+            </ButtonLink>
+          }
         />
       ) : (
         <PipelineBoard

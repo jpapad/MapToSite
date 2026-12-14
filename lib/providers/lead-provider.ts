@@ -20,6 +20,7 @@ import {
   type OpeningPeriod,
   type PlacePhoto,
   type PlaceReview,
+  type SearchBounds,
   classifyWebsite,
   computeDedupeKey,
   dedupeCandidates,
@@ -105,6 +106,8 @@ export interface RawPlace {
   photosCount?: number;
   openingHours: OpeningHours | null;
   businessStatus: string | null;
+  /** Κύριος τύπος Google Places, αν είναι γνωστός. */
+  placeType?: string | null;
   raw?: unknown;
 }
 
@@ -173,6 +176,8 @@ export function buildLeadCandidate(
     business_status: place.businessStatus,
     quality_score: scored.score,
     score_breakdown: scored.breakdown,
+    place_type: place.placeType ?? null,
+    search_location: null,
   };
 }
 
@@ -199,7 +204,40 @@ function finalizeResult(
 }
 
 function buildTextQuery(params: LeadSearchParams): string {
+  // Με όρια περιοχής, η τοποθεσία δίνεται από το ορθογώνιο· αλλιώς μπαίνει στο κείμενο.
+  if (params.bounds) return [params.keyword, params.area].filter((p) => p && p.trim()).join(" ").trim();
   return [params.keyword, params.area, params.city].filter((p) => p && p.trim()).join(" ").trim();
+}
+
+/** Διαγώνιος ορθογωνίου σε χλμ (για να διαλέξουμε πόσα τμήματα χρειάζεται η σάρωση). */
+function boundsDiagonalKm(b: SearchBounds): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.high.lat - b.low.lat);
+  const dLng = rad(b.high.lng - b.low.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(b.low.lat)) * Math.cos(rad(b.high.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/** Χωρίζει το ορθογώνιο σε n×n τμήματα. */
+export function splitBounds(b: SearchBounds, n: number): SearchBounds[] {
+  const cells: SearchBounds[] = [];
+  const dLat = (b.high.lat - b.low.lat) / n;
+  const dLng = (b.high.lng - b.low.lng) / n;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      cells.push({
+        low: { lat: b.low.lat + i * dLat, lng: b.low.lng + j * dLng },
+        high: { lat: b.low.lat + (i + 1) * dLat, lng: b.low.lng + (j + 1) * dLng },
+      });
+    }
+  }
+  return cells;
+}
+
+/** Πόσα τμήματα ανά πλευρά για σάρωση σε βάθος: 1 (μικρή περιοχή) έως 4 (μεγάλη πόλη). */
+export function deepScanGrid(b: SearchBounds): number {
+  const km = boundsDiagonalKm(b);
+  return km < 5 ? 1 : km < 12 ? 2 : km < 25 ? 3 : 4;
 }
 
 /* ========================================================================== */
@@ -728,27 +766,42 @@ export class PlacesApiProvider implements LeadProvider {
       photos: mapPlacesPhotos(p.photos),
       openingHours: mapPlacesHours(p.regularOpeningHours),
       businessStatus: p.businessStatus ?? null,
+      placeType: p.primaryType ?? null,
       raw: { id: p.id, types: p.types },
     };
   }
 
-  async search(params: LeadSearchParams): Promise<LeadSearchResult> {
-    const startedAt = Date.now();
-    const query = buildTextQuery(params);
-    const target = Math.min(params.limit, 60); // Το Text Search επιστρέφει έως 60 (3 σελίδες)
-    const places: RawPlace[] = [];
+  /** Μία αναζήτηση Text Search με σελιδοποίηση (έως 60 αποτελέσματα / 3 κλήσεις). */
+  private async searchPaged(
+    params: LeadSearchParams,
+    query: string,
+    target: number,
+    bounds: SearchBounds | null,
+    seen: Set<string>,
+    out: RawPlace[],
+  ): Promise<{ calls: number }> {
     let pageToken: string | undefined;
-    let apiCalls = 0;
-
+    let calls = 0;
     do {
       const body: Record<string, unknown> = {
         textQuery: query,
         languageCode: "el",
         regionCode: "GR",
-        pageSize: Math.min(20, target - places.length),
+        pageSize: 20,
       };
       if (pageToken) body.pageToken = pageToken;
-      if (params.center) {
+      if (params.placeType) {
+        body.includedType = params.placeType;
+        body.strictTypeFiltering = true;
+      }
+      if (bounds) {
+        body.locationRestriction = {
+          rectangle: {
+            low: { latitude: bounds.low.lat, longitude: bounds.low.lng },
+            high: { latitude: bounds.high.lat, longitude: bounds.high.lng },
+          },
+        };
+      } else if (params.center) {
         body.locationBias = {
           circle: {
             center: { latitude: params.center.lat, longitude: params.center.lng },
@@ -762,19 +815,50 @@ export class PlacesApiProvider implements LeadProvider {
         body: JSON.stringify(body),
         fieldMask: PLACES_SEARCH_FIELD_MASK,
       });
-      apiCalls += 1;
+      calls += 1;
       for (const p of data.places ?? []) {
         const raw = this.toRawPlace(p);
-        if (raw) places.push(raw);
+        if (!raw || !raw.externalId || seen.has(raw.externalId)) continue;
+        seen.add(raw.externalId);
+        out.push(raw);
       }
       pageToken = data.nextPageToken;
-    } while (pageToken && places.length < target);
+    } while (pageToken && out.length < target);
+    return { calls };
+  }
+
+  async search(params: LeadSearchParams): Promise<LeadSearchResult> {
+    const startedAt = Date.now();
+    const query = buildTextQuery(params);
+    const bounds = params.bounds ?? null;
+    const deep = Boolean(params.deepScan && bounds);
+    const target = deep ? Math.min(params.limit, 200) : Math.min(params.limit, 60);
+    const places: RawPlace[] = [];
+    const seen = new Set<string>();
+    const warnings: string[] = [];
+    let apiCalls = 0;
+
+    if (deep && bounds) {
+      const cells = splitBounds(bounds, deepScanGrid(bounds));
+      for (const cell of cells) {
+        if (places.length >= target || apiCalls >= 40) break;
+        const r = await this.searchPaged(params, query, target, cell, seen, places);
+        apiCalls += r.calls;
+      }
+      if (apiCalls >= 40) warnings.push("Η σάρωση σταμάτησε στις 40 κλήσεις για να μη χρεωθείς άσκοπα.");
+    } else {
+      const r = await this.searchPaged(params, query, target, bounds, seen, places);
+      apiCalls += r.calls;
+      if (places.length >= 60 && bounds) {
+        warnings.push("Το Google δίνει έως 60 αποτελέσματα ανά αναζήτηση. Ενεργοποίησε «Σάρωση σε βάθος» για όλη την περιοχή.");
+      }
+    }
 
     const fetchedAt = new Date();
     const candidates = places
       .slice(0, target)
       .map((p) => buildLeadCandidate(p, { provider: "places_api", searchKeyword: params.keyword, fetchedAt }));
-    return finalizeResult("places_api", query, candidates, startedAt, apiCalls);
+    return finalizeResult("places_api", query, candidates, startedAt, apiCalls, warnings);
   }
 
   async enrich(candidate: LeadCandidate): Promise<LeadCandidate> {

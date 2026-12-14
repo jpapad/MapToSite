@@ -8,13 +8,21 @@ export function sendDemoEvent(slug: string, type: DemoEventType): void {
   const body = JSON.stringify({ slug, type });
   try {
     if (navigator.sendBeacon) {
-      navigator.sendBeacon("/api/demo-events", new Blob([body], { type: "application/json" }));
+      navigator.sendBeacon(
+        "/api/demo-events",
+        new Blob([body], { type: "application/json" }),
+      );
       return;
     }
   } catch {
     // πέφτουμε στο fetch
   }
-  void fetch("/api/demo-events", { method: "POST", body, headers: { "Content-Type": "application/json" }, keepalive: true });
+  void fetch("/api/demo-events", {
+    method: "POST",
+    body,
+    headers: { "Content-Type": "application/json" },
+    keepalive: true,
+  });
 }
 
 /** Link που καταγράφει κλικ CTA (μόνο όταν υπάρχει slug, δηλ. στη δημόσια σελίδα). */

@@ -91,7 +91,10 @@ export interface DemoGenerationResult {
 export interface AIProvider {
   readonly id: "mock" | "llm";
   readonly model: string | null;
-  generateDemoContent(lead: DemoSourceLead, options?: DemoGenerationOptions): Promise<DemoGenerationResult>;
+  generateDemoContent(
+    lead: DemoSourceLead,
+    options?: DemoGenerationOptions,
+  ): Promise<DemoGenerationResult>;
 }
 
 /* ========================================================================== */
@@ -100,20 +103,101 @@ export interface AIProvider {
 
 /** Ρίζες λέξεων (κανονικοποιημένες) ανά θέμα. Αντιστοίχιση στην αρχή λέξης. */
 const THEME_STEMS: Record<ReviewTheme, readonly string[]> = {
-  speed: ["γρηγορ", "αμεσ", "ταχυτ", "ταχυ", "αυθημερον", "στην ωρα", "χωρισ αναμον", "ιδια μερα", "συνεπ", "quick", "fast"],
-  reliability: ["αξιοπιστ", "εμπιστ", "σοβαρ", "χωρισ εκπληξ", "εγγυημεν", "σιγουρ", "reliable", "trust"],
-  honesty_price: ["τιμι", "εντιμ", "λογικ", "οικονομικ", "φθην", "προσιτ", "ανταγωνιστικ", "τιμεσ", "τιμη", "honest", "price"],
-  cleanliness: ["καθαρ", "πεντακαθαρ", "περιποιημεν", "υγιειν", "τακτοποιημ", "clean"],
-  friendliness: ["φιλικ", "ευγεν", "χαμογελ", "εξυπηρετικ", "ζεστ", "φιλοξεν", "υπομον", "friendly", "kind"],
-  expertise: ["επαγγελματ", "γνωσ", "εμπειρ", "εξειδικ", "αψογ", "αρτι", "ικαν", "μαστορ", "διαγνωσ", "professional", "expert"],
-  quality: ["νοστιμ", "πεντανοστιμ", "φρεσκ", "ποιοτ", "γευσ", "μεριδ", "σπιτικ", "αποτελεσμ", "quality", "fresh", "delicious"],
-  atmosphere: ["ατμοσφαιρ", "περιβαλλον", "θεα", "ησυχ", "αυλη", "διακοσμ", "cozy", "atmosphere"],
+  speed: [
+    "γρηγορ",
+    "αμεσ",
+    "ταχυτ",
+    "ταχυ",
+    "αυθημερον",
+    "στην ωρα",
+    "χωρισ αναμον",
+    "ιδια μερα",
+    "συνεπ",
+    "quick",
+    "fast",
+  ],
+  reliability: [
+    "αξιοπιστ",
+    "εμπιστ",
+    "σοβαρ",
+    "χωρισ εκπληξ",
+    "εγγυημεν",
+    "σιγουρ",
+    "reliable",
+    "trust",
+  ],
+  honesty_price: [
+    "τιμι",
+    "εντιμ",
+    "λογικ",
+    "οικονομικ",
+    "φθην",
+    "προσιτ",
+    "ανταγωνιστικ",
+    "τιμεσ",
+    "τιμη",
+    "honest",
+    "price",
+  ],
+  cleanliness: [
+    "καθαρ",
+    "πεντακαθαρ",
+    "περιποιημεν",
+    "υγιειν",
+    "τακτοποιημ",
+    "clean",
+  ],
+  friendliness: [
+    "φιλικ",
+    "ευγεν",
+    "χαμογελ",
+    "εξυπηρετικ",
+    "ζεστ",
+    "φιλοξεν",
+    "υπομον",
+    "friendly",
+    "kind",
+  ],
+  expertise: [
+    "επαγγελματ",
+    "γνωσ",
+    "εμπειρ",
+    "εξειδικ",
+    "αψογ",
+    "αρτι",
+    "ικαν",
+    "μαστορ",
+    "διαγνωσ",
+    "professional",
+    "expert",
+  ],
+  quality: [
+    "νοστιμ",
+    "πεντανοστιμ",
+    "φρεσκ",
+    "ποιοτ",
+    "γευσ",
+    "μεριδ",
+    "σπιτικ",
+    "αποτελεσμ",
+    "quality",
+    "fresh",
+    "delicious",
+  ],
+  atmosphere: [
+    "ατμοσφαιρ",
+    "περιβαλλον",
+    "θεα",
+    "ησυχ",
+    "αυλη",
+    "διακοσμ",
+    "cozy",
+    "atmosphere",
+  ],
 };
 
-const NORMALIZED_THEME_STEMS: ReadonlyArray<[ReviewTheme, string[]]> = REVIEW_THEMES.map((t) => [
-  t,
-  THEME_STEMS[t].map((s) => normalizeGreek(s)),
-]);
+const NORMALIZED_THEME_STEMS: ReadonlyArray<[ReviewTheme, string[]]> =
+  REVIEW_THEMES.map((t) => [t, THEME_STEMS[t].map((s) => normalizeGreek(s))]);
 
 export interface ThemeInsight {
   theme: ReviewTheme;
@@ -128,24 +212,41 @@ export interface ReviewAnalysis {
   topTheme: ReviewTheme | null;
 }
 
-function matchesStem(normalizedText: string, tokens: string[], stem: string): boolean {
+function matchesStem(
+  normalizedText: string,
+  tokens: string[],
+  stem: string,
+): boolean {
   if (stem.includes(" ")) return ` ${normalizedText} `.includes(` ${stem}`);
   return tokens.some((t) => t.startsWith(stem));
 }
 
 /** Κόβει την πρόταση της κριτικής που περιέχει το θέμα, για χρήση ως «απόδειξη». */
-function extractQuote(text: string, stems: readonly string[], maxLength = 200): string {
-  const sentences = text.split(/(?<=[.!;…])\s+/).map((s) => s.trim()).filter(Boolean);
+function extractQuote(
+  text: string,
+  stems: readonly string[],
+  maxLength = 200,
+): string {
+  const sentences = text
+    .split(/(?<=[.!;…])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const hit =
     sentences.find((s) => {
       const n = normalizeGreek(s);
       return stems.some((stem) => matchesStem(n, n.split(" "), stem));
-    }) ?? sentences[0] ?? text;
+    }) ??
+    sentences[0] ??
+    text;
   return clip(hit, maxLength);
 }
 
-export function analyzeReviews(reviews: readonly PlaceReview[]): ReviewAnalysis {
-  const positive = reviews.filter((r) => r.rating >= 4 && r.text.trim().length >= 15);
+export function analyzeReviews(
+  reviews: readonly PlaceReview[],
+): ReviewAnalysis {
+  const positive = reviews.filter(
+    (r) => r.rating >= 4 && r.text.trim().length >= 15,
+  );
   const insights = new Map<ReviewTheme, ThemeInsight>();
 
   for (const review of positive) {
@@ -156,16 +257,26 @@ export function analyzeReviews(reviews: readonly PlaceReview[]): ReviewAnalysis 
       const insight = insights.get(theme) ?? { theme, count: 0, quotes: [] };
       insight.count += 1;
       if (insight.quotes.length < 3) {
-        insight.quotes.push({ text: extractQuote(review.text, stems), author: review.author, rating: review.rating });
+        insight.quotes.push({
+          text: extractQuote(review.text, stems),
+          author: review.author,
+          rating: review.rating,
+        });
       }
       insights.set(theme, insight);
     }
   }
 
   const themes = [...insights.values()].sort(
-    (a, b) => b.count - a.count || REVIEW_THEMES.indexOf(a.theme) - REVIEW_THEMES.indexOf(b.theme),
+    (a, b) =>
+      b.count - a.count ||
+      REVIEW_THEMES.indexOf(a.theme) - REVIEW_THEMES.indexOf(b.theme),
   );
-  return { themes, positiveCount: positive.length, topTheme: themes[0]?.theme ?? null };
+  return {
+    themes,
+    positiveCount: positive.length,
+    topTheme: themes[0]?.theme ?? null,
+  };
 }
 
 /* ========================================================================== */
@@ -183,27 +294,96 @@ function clip(text: string, max: number): string {
 type CityGender = "f" | "m" | "n" | "np" | "fp";
 
 const CITY_GENDERS: Record<string, CityGender> = {
-  "αθηνα": "f", "θεσσαλονικη": "f", "πατρα": "f", "λαρισα": "f", "καλαματα": "f", "καβαλα": "f",
-  "κομοτηνη": "f", "αλεξανδρουπολη": "f", "ξανθη": "f", "δραμα": "f", "κατερινη": "f", "καρδιτσα": "f",
-  "λαμια": "f", "χαλκιδα": "f", "κορινθοσ": "f", "τριπολη": "f", "αρτα": "f", "πρεβεζα": "f",
-  "κερκυρα": "f", "ροδοσ": "f", "χιοσ": "f", "μυτιληνη": "f", "κοζανη": "f", "βεροια": "f",
-  "εδεσσα": "f", "γλυφαδα": "f", "κηφισια": "f", "καλλιθεα": "f", "νεα σμυρνη": "f", "σπαρτη": "f",
-  "φλωρινα": "f", "καστορια": "f", "ηγουμενιτσα": "f", "ναξοσ": "f", "παροσ": "f", "σαντορινη": "f",
-  "βολοσ": "m", "πειραιασ": "m", "πυργοσ": "m", "αγιοσ νικολαοσ": "m", "πολυγυροσ": "m",
-  "ηρακλειο": "n", "ρεθυμνο": "n", "ναυπλιο": "n", "περιστερι": "n", "μαρουσι": "n", "χαλανδρι": "n",
-  "αγρινιο": "n", "αιγιο": "n", "κιλκισ": "n", "αργοσ": "n", "μεσολογγι": "n", "λουτρακι": "n",
-  "ιωαννινα": "np", "χανια": "np", "τρικαλα": "np", "γιαννιτσα": "np", "γρεβενα": "np", "φαρσαλα": "np",
-  "σερρεσ": "fp", "θηβα": "f", "πτολεμαιδα": "f",
+  αθηνα: "f",
+  θεσσαλονικη: "f",
+  πατρα: "f",
+  λαρισα: "f",
+  καλαματα: "f",
+  καβαλα: "f",
+  κομοτηνη: "f",
+  αλεξανδρουπολη: "f",
+  ξανθη: "f",
+  δραμα: "f",
+  κατερινη: "f",
+  καρδιτσα: "f",
+  λαμια: "f",
+  χαλκιδα: "f",
+  κορινθοσ: "f",
+  τριπολη: "f",
+  αρτα: "f",
+  πρεβεζα: "f",
+  κερκυρα: "f",
+  ροδοσ: "f",
+  χιοσ: "f",
+  μυτιληνη: "f",
+  κοζανη: "f",
+  βεροια: "f",
+  εδεσσα: "f",
+  γλυφαδα: "f",
+  κηφισια: "f",
+  καλλιθεα: "f",
+  "νεα σμυρνη": "f",
+  σπαρτη: "f",
+  φλωρινα: "f",
+  καστορια: "f",
+  ηγουμενιτσα: "f",
+  ναξοσ: "f",
+  παροσ: "f",
+  σαντορινη: "f",
+  βολοσ: "m",
+  πειραιασ: "m",
+  πυργοσ: "m",
+  "αγιοσ νικολαοσ": "m",
+  πολυγυροσ: "m",
+  ηρακλειο: "n",
+  ρεθυμνο: "n",
+  ναυπλιο: "n",
+  περιστερι: "n",
+  μαρουσι: "n",
+  χαλανδρι: "n",
+  αγρινιο: "n",
+  αιγιο: "n",
+  κιλκισ: "n",
+  αργοσ: "n",
+  μεσολογγι: "n",
+  λουτρακι: "n",
+  ιωαννινα: "np",
+  χανια: "np",
+  τρικαλα: "np",
+  γιαννιτσα: "np",
+  γρεβενα: "np",
+  φαρσαλα: "np",
+  σερρεσ: "fp",
+  θηβα: "f",
+  πτολεμαιδα: "f",
   // Νησιά/πόλεις σε -ος που είναι θηλυκά
-  "ζακυνθοσ": "f", "σαμοσ": "f", "κωσ": "f", "ανδροσ": "f", "τηνοσ": "f", "μηλοσ": "f", "συροσ": "f",
-  "θασοσ": "f", "σκιαθοσ": "f", "μυκονοσ": "f", "λημνοσ": "f", "καλυμνοσ": "f", "ιθακη": "f",
-  "κεφαλονια": "f", "λευκαδα": "f", "αιγινα": "f", "υδρα": "f", "κρητη": "f", "κυθηρα": "np",
+  ζακυνθοσ: "f",
+  σαμοσ: "f",
+  κωσ: "f",
+  ανδροσ: "f",
+  τηνοσ: "f",
+  μηλοσ: "f",
+  συροσ: "f",
+  θασοσ: "f",
+  σκιαθοσ: "f",
+  μυκονοσ: "f",
+  λημνοσ: "f",
+  καλυμνοσ: "f",
+  ιθακη: "f",
+  κεφαλονια: "f",
+  λευκαδα: "f",
+  αιγινα: "f",
+  υδρα: "f",
+  κρητη: "f",
+  κυθηρα: "np",
 };
 
 function guessCityGender(normalized: string): CityGender {
   const last = normalized.split(" ").pop() ?? normalized;
-  if (last.endsWith("οσ") || last.endsWith("ασ") || last.endsWith("ησ")) return "m";
-  if (last.endsWith("ο") || last.endsWith("ι") || last.endsWith("ιο")) return "n";
+  if (last.endsWith("οσ") || last.endsWith("ασ") || last.endsWith("ησ"))
+    return "m";
+  if (last.endsWith("ο") || last.endsWith("ι") || last.endsWith("ιο"))
+    return "n";
   return "f";
 }
 
@@ -214,7 +394,8 @@ export function cityLocative(city: string | null | undefined): string {
   const normalized = normalizeGreek(clean);
   const gender = CITY_GENDERS[normalized] ?? guessCityGender(normalized);
   const first = normalized.charAt(0);
-  const needsN = /^[αεηιουωκπτξψ]/.test(first) || /^(γκ|μπ|ντ|τσ|τζ)/.test(normalized);
+  const needsN =
+    /^[αεηιουωκπτξψ]/.test(first) || /^(γκ|μπ|ντ|τσ|τζ)/.test(normalized);
   switch (gender) {
     case "f":
       // Θηλυκά σε -ος: Ρόδος -> στη Ρόδο, Κόρινθος -> στην Κόρινθο
@@ -252,6 +433,8 @@ interface PresetDefinition {
   faq: (ctx: CopyContext) => DemoFaq[];
   contactCtaTitle: string;
   footerTagline: string;
+  processTitle: string;
+  processSteps: Array<{ title: string; description: string }>;
 }
 
 interface CopyContext {
@@ -275,25 +458,75 @@ const PRESETS: Record<PresetKey, PresetDefinition> = {
       expertise: "Σωστή διάγνωση και επισκευή από έμπειρα χέρια",
       default: "Φροντίδα αυτοκινήτου με συνέπεια {inCity}",
     },
-    defaultSubtitle: "Service, επισκευές και διάγνωση βλαβών με ενημέρωση πριν από κάθε εργασία.",
+    defaultSubtitle:
+      "Service, επισκευές και διάγνωση βλαβών με ενημέρωση πριν από κάθε εργασία.",
     highlightsTitle: "Γιατί μας προτιμούν οι οδηγοί",
     servicesTitle: "Υπηρεσίες",
-    servicesIntro: "Από το τακτικό service μέχρι τη διάγνωση βλαβών. Επικοινωνήστε μαζί μας για ό,τι χρειάζεται το όχημά σας.",
+    servicesIntro:
+      "Από το τακτικό service μέχρι τη διάγνωση βλαβών. Επικοινωνήστε μαζί μας για ό,τι χρειάζεται το όχημά σας.",
     aboutMission:
       "Στόχος μας είναι να φεύγετε με σιγουριά: εξηγούμε τι χρειάζεται το αυτοκίνητό σας, πόσο θα κοστίσει και πότε θα είναι έτοιμο.",
     fallbackHighlights: [
-      { icon: "wrench", title: "Σωστή διάγνωση", description: "Εντοπίζουμε το πρόβλημα πριν αλλάξουμε οτιδήποτε." },
-      { icon: "shield", title: "Ενημέρωση πριν την εργασία", description: "Ξέρετε από πριν τι θα γίνει και τι θα κοστίσει." },
-      { icon: "clock", title: "Συνέπεια στον χρόνο", description: "Σεβόμαστε το πρόγραμμά σας και τα ραντεβού μας." },
+      {
+        icon: "wrench",
+        title: "Σωστή διάγνωση",
+        description: "Εντοπίζουμε το πρόβλημα πριν αλλάξουμε οτιδήποτε.",
+      },
+      {
+        icon: "shield",
+        title: "Ενημέρωση πριν την εργασία",
+        description: "Ξέρετε από πριν τι θα γίνει και τι θα κοστίσει.",
+      },
+      {
+        icon: "clock",
+        title: "Συνέπεια στον χρόνο",
+        description: "Σεβόμαστε το πρόγραμμά σας και τα ραντεβού μας.",
+      },
     ],
     faq: (c) => [
-      { question: "Χρειάζεται ραντεβού;", answer: `Προτείνουμε να κλείνετε ραντεβού${c.phone ? ` στο ${c.phone}` : ""} ώστε να εξυπηρετηθείτε χωρίς αναμονή.` },
-      { question: "Μπορώ να μάθω το κόστος από πριν;", answer: "Ναι. Μετά τον έλεγχο σας ενημερώνουμε για τις απαραίτητες εργασίες και το κόστος πριν ξεκινήσουμε." },
-      { question: "Αναλαμβάνετε προετοιμασία για ΚΤΕΟ;", answer: "Επικοινωνήστε μαζί μας για να ελέγξουμε το όχημα και να σας πούμε τι χρειάζεται πριν τον έλεγχο." },
-      { question: "Πού βρίσκεστε;", answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε οδηγίες χάρτη στην ενότητα «Επικοινωνία».` },
+      {
+        question: "Χρειάζεται ραντεβού;",
+        answer: `Προτείνουμε να κλείνετε ραντεβού${c.phone ? ` στο ${c.phone}` : ""} ώστε να εξυπηρετηθείτε χωρίς αναμονή.`,
+      },
+      {
+        question: "Μπορώ να μάθω το κόστος από πριν;",
+        answer:
+          "Ναι. Μετά τον έλεγχο σας ενημερώνουμε για τις απαραίτητες εργασίες και το κόστος πριν ξεκινήσουμε.",
+      },
+      {
+        question: "Αναλαμβάνετε προετοιμασία για ΚΤΕΟ;",
+        answer:
+          "Επικοινωνήστε μαζί μας για να ελέγξουμε το όχημα και να σας πούμε τι χρειάζεται πριν τον έλεγχο.",
+      },
+      {
+        question: "Πού βρίσκεστε;",
+        answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε οδηγίες χάρτη στην ενότητα «Επικοινωνία».`,
+      },
     ],
     contactCtaTitle: "Χρειάζεται έλεγχο το αυτοκίνητό σας;",
     footerTagline: "Αξιόπιστο service και επισκευές αυτοκινήτων.",
+    processTitle: "Πώς δουλεύουμε",
+    processSteps: [
+      {
+        title: "Ραντεβού",
+        description:
+          "Κλείνετε ώρα τηλεφωνικά, ώστε να εξυπηρετηθείτε χωρίς αναμονή.",
+      },
+      {
+        title: "Διάγνωση",
+        description:
+          "Ελέγχουμε το όχημα και εντοπίζουμε την αιτία του προβλήματος.",
+      },
+      {
+        title: "Ενημέρωση",
+        description:
+          "Σας εξηγούμε τι χρειάζεται και το κόστος πριν ξεκινήσουμε.",
+      },
+      {
+        title: "Παράδοση",
+        description: "Παραλαμβάνετε το αυτοκίνητο στον χρόνο που συμφωνήσαμε.",
+      },
+    ],
   },
   health_wellness: {
     ...PRESET_STYLE_DEFAULTS.health_wellness,
@@ -306,25 +539,74 @@ const PRESETS: Record<PresetKey, PresetDefinition> = {
       quality: "Ουσιαστικά αποτελέσματα για την υγεία σας",
       default: "Η υγεία και η ευεξία σας σε σίγουρα χέρια",
     },
-    defaultSubtitle: "Εξατομικευμένη φροντίδα σε έναν φιλόξενο χώρο, με ραντεβού που σέβονται τον χρόνο σας.",
+    defaultSubtitle:
+      "Εξατομικευμένη φροντίδα σε έναν φιλόξενο χώρο, με ραντεβού που σέβονται τον χρόνο σας.",
     highlightsTitle: "Τι ξεχωρίζουν οι επισκέπτες μας",
     servicesTitle: "Υπηρεσίες",
-    servicesIntro: "Κάθε περιστατικό είναι διαφορετικό. Επικοινωνήστε μαζί μας για να βρούμε μαζί τη σωστή προσέγγιση.",
+    servicesIntro:
+      "Κάθε περιστατικό είναι διαφορετικό. Επικοινωνήστε μαζί μας για να βρούμε μαζί τη σωστή προσέγγιση.",
     aboutMission:
       "Πιστεύουμε σε μια προσωπική σχέση εμπιστοσύνης: ακούμε, εξηγούμε με απλά λόγια και σχεδιάζουμε τη φροντίδα με βάση τις δικές σας ανάγκες.",
     fallbackHighlights: [
-      { icon: "heart", title: "Εξατομικευμένη φροντίδα", description: "Προσέγγιση προσαρμοσμένη σε κάθε άνθρωπο." },
-      { icon: "clock", title: "Ραντεβού χωρίς αναμονή", description: "Οργανωμένο πρόγραμμα που σέβεται τον χρόνο σας." },
-      { icon: "sparkles", title: "Φροντισμένος χώρος", description: "Καθαρό, ήρεμο περιβάλλον για να νιώθετε άνετα." },
+      {
+        icon: "heart",
+        title: "Εξατομικευμένη φροντίδα",
+        description: "Προσέγγιση προσαρμοσμένη σε κάθε άνθρωπο.",
+      },
+      {
+        icon: "clock",
+        title: "Ραντεβού χωρίς αναμονή",
+        description: "Οργανωμένο πρόγραμμα που σέβεται τον χρόνο σας.",
+      },
+      {
+        icon: "sparkles",
+        title: "Φροντισμένος χώρος",
+        description: "Καθαρό, ήρεμο περιβάλλον για να νιώθετε άνετα.",
+      },
     ],
     faq: (c) => [
-      { question: "Πώς κλείνω ραντεβού;", answer: `Τηλεφωνικά${c.phone ? ` στο ${c.phone}` : ""}${c.hasMobile ? " ή με μήνυμα σε WhatsApp/Viber" : ""}.` },
-      { question: "Τι πρέπει να έχω μαζί μου στην πρώτη επίσκεψη;", answer: "Αν υπάρχουν, φέρτε πρόσφατες εξετάσεις ή γνωματεύσεις ώστε να έχουμε πλήρη εικόνα." },
-      { question: "Πόσο διαρκεί ένα ραντεβού;", answer: "Η διάρκεια εξαρτάται από την υπηρεσία. Θα σας ενημερώσουμε κατά την κράτηση." },
-      { question: "Πού βρίσκεστε;", answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε χάρτη και οδηγίες στην ενότητα «Επικοινωνία».` },
+      {
+        question: "Πώς κλείνω ραντεβού;",
+        answer: `Τηλεφωνικά${c.phone ? ` στο ${c.phone}` : ""}${c.hasMobile ? " ή με μήνυμα σε WhatsApp/Viber" : ""}.`,
+      },
+      {
+        question: "Τι πρέπει να έχω μαζί μου στην πρώτη επίσκεψη;",
+        answer:
+          "Αν υπάρχουν, φέρτε πρόσφατες εξετάσεις ή γνωματεύσεις ώστε να έχουμε πλήρη εικόνα.",
+      },
+      {
+        question: "Πόσο διαρκεί ένα ραντεβού;",
+        answer:
+          "Η διάρκεια εξαρτάται από την υπηρεσία. Θα σας ενημερώσουμε κατά την κράτηση.",
+      },
+      {
+        question: "Πού βρίσκεστε;",
+        answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε χάρτη και οδηγίες στην ενότητα «Επικοινωνία».`,
+      },
     ],
     contactCtaTitle: "Κλείστε το ραντεβού σας σήμερα",
     footerTagline: "Φροντίδα υγείας και ευεξίας με προσωπική προσέγγιση.",
+    processTitle: "Η πρώτη σας επίσκεψη",
+    processSteps: [
+      {
+        title: "Επικοινωνία",
+        description: "Κλείνετε ραντεβού στην ώρα που σας εξυπηρετεί.",
+      },
+      {
+        title: "Αξιολόγηση",
+        description:
+          "Συζητάμε το ιστορικό σας και κάνουμε προσεκτική εκτίμηση.",
+      },
+      {
+        title: "Πρόγραμμα",
+        description:
+          "Σχεδιάζουμε μαζί το πλάνο που ταιριάζει στις ανάγκες σας.",
+      },
+      {
+        title: "Παρακολούθηση",
+        description: "Βλέπουμε την πρόοδο και προσαρμόζουμε όπου χρειάζεται.",
+      },
+    ],
   },
   hospitality_food: {
     ...PRESET_STYLE_DEFAULTS.hospitality_food,
@@ -337,25 +619,69 @@ const PRESETS: Record<PresetKey, PresetDefinition> = {
       honesty_price: "Γενναιόδωρες μερίδες σε τίμιες τιμές",
       default: "Αυθεντικές γεύσεις {inCity}",
     },
-    defaultSubtitle: "Ελάτε να μοιραστούμε καλό φαγητό και όμορφες στιγμές με φίλους και οικογένεια.",
+    defaultSubtitle:
+      "Ελάτε να μοιραστούμε καλό φαγητό και όμορφες στιγμές με φίλους και οικογένεια.",
     highlightsTitle: "Γιατί έρχονται ξανά και ξανά",
     servicesTitle: "Τι θα βρείτε",
-    servicesIntro: "Το μενού αλλάζει με την εποχή. Ρωτήστε μας για τα πιάτα ημέρας.",
+    servicesIntro:
+      "Το μενού αλλάζει με την εποχή. Ρωτήστε μας για τα πιάτα ημέρας.",
     aboutMission:
       "Μαγειρεύουμε με αγάπη και φρέσκα υλικά, όπως θα θέλαμε να τρώμε κι εμείς. Για εμάς κάθε τραπέζι είναι παρέα.",
     fallbackHighlights: [
-      { icon: "utensils", title: "Φρέσκα υλικά", description: "Μαγειρεύουμε καθημερινά με προσοχή στην ποιότητα." },
-      { icon: "smile", title: "Ζεστή φιλοξενία", description: "Σας υποδεχόμαστε σαν να είστε στο σπίτι σας." },
-      { icon: "euro", title: "Τίμιες τιμές", description: "Γενναιόδωρες μερίδες χωρίς εκπλήξεις στον λογαριασμό." },
+      {
+        icon: "utensils",
+        title: "Φρέσκα υλικά",
+        description: "Μαγειρεύουμε καθημερινά με προσοχή στην ποιότητα.",
+      },
+      {
+        icon: "smile",
+        title: "Ζεστή φιλοξενία",
+        description: "Σας υποδεχόμαστε σαν να είστε στο σπίτι σας.",
+      },
+      {
+        icon: "euro",
+        title: "Τίμιες τιμές",
+        description: "Γενναιόδωρες μερίδες χωρίς εκπλήξεις στον λογαριασμό.",
+      },
     ],
     faq: (c) => [
-      { question: "Χρειάζεται κράτηση;", answer: `Τα Σαββατοκύριακα προτείνουμε κράτηση${c.phone ? ` στο ${c.phone}` : ""}. Τις καθημερινές συνήθως υπάρχει διαθεσιμότητα.` },
-      { question: "Έχετε επιλογές για χορτοφάγους;", answer: "Ναι, το μενού μας περιλαμβάνει πιάτα χωρίς κρέας. Ρωτήστε μας για τις επιλογές της ημέρας." },
-      { question: "Δέχεστε μεγάλες παρέες ή εκδηλώσεις;", answer: "Ευχαρίστως! Επικοινωνήστε μαζί μας εγκαίρως για να οργανώσουμε το τραπέζι σας." },
-      { question: "Πού βρίσκεστε;", answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε οδηγίες χάρτη στην ενότητα «Επικοινωνία».` },
+      {
+        question: "Χρειάζεται κράτηση;",
+        answer: `Τα Σαββατοκύριακα προτείνουμε κράτηση${c.phone ? ` στο ${c.phone}` : ""}. Τις καθημερινές συνήθως υπάρχει διαθεσιμότητα.`,
+      },
+      {
+        question: "Έχετε επιλογές για χορτοφάγους;",
+        answer:
+          "Ναι, το μενού μας περιλαμβάνει πιάτα χωρίς κρέας. Ρωτήστε μας για τις επιλογές της ημέρας.",
+      },
+      {
+        question: "Δέχεστε μεγάλες παρέες ή εκδηλώσεις;",
+        answer:
+          "Ευχαρίστως! Επικοινωνήστε μαζί μας εγκαίρως για να οργανώσουμε το τραπέζι σας.",
+      },
+      {
+        question: "Πού βρίσκεστε;",
+        answer: `Βρισκόμαστε ${c.inCity}. Θα βρείτε οδηγίες χάρτη στην ενότητα «Επικοινωνία».`,
+      },
     ],
     contactCtaTitle: "Κρατήστε το τραπέζι σας",
     footerTagline: "Καλό φαγητό, καλή παρέα.",
+    processTitle: "Η εμπειρία",
+    processSteps: [
+      {
+        title: "Κράτηση",
+        description: "Ένα τηλεφώνημα αρκεί για να σας κρατήσουμε τραπέζι.",
+      },
+      {
+        title: "Υποδοχή",
+        description: "Σας υποδεχόμαστε σαν να ερχόσασταν στο σπίτι μας.",
+      },
+      {
+        title: "Τραπέζι",
+        description:
+          "Πιάτα της ημέρας και αγαπημένες γεύσεις για όλη την παρέα.",
+      },
+    ],
   },
   local_services: {
     ...PRESET_STYLE_DEFAULTS.local_services,
@@ -368,144 +694,471 @@ const PRESETS: Record<PresetKey, PresetDefinition> = {
       speed: "Γρήγορες λύσεις χωρίς ταλαιπωρία",
       default: "Η τοπική σας επιλογή {inCity}",
     },
-    defaultSubtitle: "Ποιοτικές υπηρεσίες με προσωπική εξυπηρέτηση και σεβασμό στον χρόνο σας.",
+    defaultSubtitle:
+      "Ποιοτικές υπηρεσίες με προσωπική εξυπηρέτηση και σεβασμό στον χρόνο σας.",
     highlightsTitle: "Τι εκτιμούν οι πελάτες μας",
     servicesTitle: "Υπηρεσίες",
-    servicesIntro: "Επικοινωνήστε μαζί μας για να συζητήσουμε τι ακριβώς χρειάζεστε.",
+    servicesIntro:
+      "Επικοινωνήστε μαζί μας για να συζητήσουμε τι ακριβώς χρειάζεστε.",
     aboutMission:
       "Δουλεύουμε με συνέπεια και διαφάνεια, ώστε κάθε πελάτης να ξέρει από την αρχή τι να περιμένει.",
     fallbackHighlights: [
-      { icon: "check", title: "Συνέπεια", description: "Τηρούμε ό,τι συμφωνούμε, στην ώρα του." },
-      { icon: "smile", title: "Προσωπική εξυπηρέτηση", description: "Σας ακούμε και προσαρμοζόμαστε στις ανάγκες σας." },
-      { icon: "euro", title: "Ξεκάθαρες τιμές", description: "Γνωρίζετε το κόστος από πριν." },
+      {
+        icon: "check",
+        title: "Συνέπεια",
+        description: "Τηρούμε ό,τι συμφωνούμε, στην ώρα του.",
+      },
+      {
+        icon: "smile",
+        title: "Προσωπική εξυπηρέτηση",
+        description: "Σας ακούμε και προσαρμοζόμαστε στις ανάγκες σας.",
+      },
+      {
+        icon: "euro",
+        title: "Ξεκάθαρες τιμές",
+        description: "Γνωρίζετε το κόστος από πριν.",
+      },
     ],
     faq: (c) => [
-      { question: "Πώς μπορώ να κλείσω ραντεβού;", answer: `Καλέστε μας${c.phone ? ` στο ${c.phone}` : ""}${c.hasMobile ? " ή στείλτε μήνυμα σε WhatsApp/Viber" : ""}.` },
-      { question: "Πόσο κοστίζει μια υπηρεσία;", answer: "Το κόστος εξαρτάται από τις ανάγκες σας. Επικοινωνήστε μαζί μας για μια ξεκάθαρη προσφορά." },
-      { question: "Εξυπηρετείτε και κοντινές περιοχές;", answer: `Εξυπηρετούμε πελάτες ${c.inCity} και τις γύρω περιοχές.` },
+      {
+        question: "Πώς μπορώ να κλείσω ραντεβού;",
+        answer: `Καλέστε μας${c.phone ? ` στο ${c.phone}` : ""}${c.hasMobile ? " ή στείλτε μήνυμα σε WhatsApp/Viber" : ""}.`,
+      },
+      {
+        question: "Πόσο κοστίζει μια υπηρεσία;",
+        answer:
+          "Το κόστος εξαρτάται από τις ανάγκες σας. Επικοινωνήστε μαζί μας για μια ξεκάθαρη προσφορά.",
+      },
+      {
+        question: "Εξυπηρετείτε και κοντινές περιοχές;",
+        answer: `Εξυπηρετούμε πελάτες ${c.inCity} και τις γύρω περιοχές.`,
+      },
     ],
     contactCtaTitle: "Ας μιλήσουμε για ό,τι χρειάζεστε",
     footerTagline: "Τοπική επιχείρηση, προσωπική εξυπηρέτηση.",
+    processTitle: "Πώς δουλεύουμε",
+    processSteps: [
+      {
+        title: "Επικοινωνία",
+        description: "Μας λέτε τι χρειάζεστε, τηλεφωνικά ή με μήνυμα.",
+      },
+      {
+        title: "Πρόταση",
+        description: "Σας προτείνουμε τη λύση που σας ταιριάζει, με σαφήνεια.",
+      },
+      {
+        title: "Εξυπηρέτηση",
+        description: "Αναλαμβάνουμε με προσοχή και συνέπεια στον χρόνο.",
+      },
+    ],
   },
 };
 
-export function getPresetDefinition(key: PresetKey): Readonly<PresetDefinition> {
+export function getPresetDefinition(
+  key: PresetKey,
+): Readonly<PresetDefinition> {
   return PRESETS[key];
 }
 
 /** Τυπικές υπηρεσίες ανά υπο-κλάδο — ενδεικτικές, επεξεργάσιμες στο Studio. */
 const SERVICE_CATALOG: Record<string, DemoService[]> = {
   auto_repair: [
-    { name: "Service & αλλαγή λαδιών", description: "Τακτική συντήρηση σύμφωνα με τις προδιαγραφές του κατασκευαστή.", icon: "wrench" },
-    { name: "Διάγνωση βλαβών", description: "Ηλεκτρονικός έλεγχος και εντοπισμός προβλημάτων.", icon: "bolt" },
-    { name: "Φρένα & ανάρτηση", description: "Έλεγχος και αντικατάσταση τακακιών, δισκόπλακων, αμορτισέρ.", icon: "shield" },
-    { name: "Συμπλέκτης & κιβώτιο", description: "Επισκευή και αντικατάσταση συστημάτων μετάδοσης.", icon: "car" },
-    { name: "Προετοιμασία για ΚΤΕΟ", description: "Προέλεγχος ώστε το όχημα να περάσει χωρίς εκπλήξεις.", icon: "check" },
+    {
+      name: "Service & αλλαγή λαδιών",
+      description:
+        "Τακτική συντήρηση σύμφωνα με τις προδιαγραφές του κατασκευαστή.",
+      icon: "wrench",
+    },
+    {
+      name: "Διάγνωση βλαβών",
+      description: "Ηλεκτρονικός έλεγχος και εντοπισμός προβλημάτων.",
+      icon: "bolt",
+    },
+    {
+      name: "Φρένα & ανάρτηση",
+      description:
+        "Έλεγχος και αντικατάσταση τακακιών, δισκόπλακων, αμορτισέρ.",
+      icon: "shield",
+    },
+    {
+      name: "Συμπλέκτης & κιβώτιο",
+      description: "Επισκευή και αντικατάσταση συστημάτων μετάδοσης.",
+      icon: "car",
+    },
+    {
+      name: "Προετοιμασία για ΚΤΕΟ",
+      description: "Προέλεγχος ώστε το όχημα να περάσει χωρίς εκπλήξεις.",
+      icon: "check",
+    },
   ],
   auto_body: [
-    { name: "Φανοποιία", description: "Αποκατάσταση ζημιών από τρακαρίσματα και χτυπήματα.", icon: "car" },
-    { name: "Βαφές αυτοκινήτων", description: "Βαφή σε θάλαμο με ταίριασμα χρώματος.", icon: "sparkles" },
-    { name: "Επισκευή προφυλακτήρων", description: "Επισκευή πλαστικών μερών χωρίς αντικατάσταση όπου γίνεται.", icon: "wrench" },
-    { name: "Γυάλισμα & περιποίηση", description: "Αναζωογόνηση της βαφής και προστασία.", icon: "star" },
+    {
+      name: "Φανοποιία",
+      description: "Αποκατάσταση ζημιών από τρακαρίσματα και χτυπήματα.",
+      icon: "car",
+    },
+    {
+      name: "Βαφές αυτοκινήτων",
+      description: "Βαφή σε θάλαμο με ταίριασμα χρώματος.",
+      icon: "sparkles",
+    },
+    {
+      name: "Επισκευή προφυλακτήρων",
+      description: "Επισκευή πλαστικών μερών χωρίς αντικατάσταση όπου γίνεται.",
+      icon: "wrench",
+    },
+    {
+      name: "Γυάλισμα & περιποίηση",
+      description: "Αναζωογόνηση της βαφής και προστασία.",
+      icon: "star",
+    },
   ],
   auto_electric_ac: [
-    { name: "Ηλεκτρολογικός έλεγχος", description: "Διάγνωση ηλεκτρικών και ηλεκτρονικών συστημάτων.", icon: "bolt" },
-    { name: "Air condition αυτοκινήτου", description: "Έλεγχος, γέμισμα και επισκευή κλιματισμού.", icon: "leaf" },
-    { name: "Μπαταρίες & μίζες", description: "Έλεγχος και αντικατάσταση μπαταρίας, μίζας, δυναμό.", icon: "car" },
-    { name: "Φώτα & αισθητήρες", description: "Επισκευή φωτισμού και αισθητήρων.", icon: "check" },
+    {
+      name: "Ηλεκτρολογικός έλεγχος",
+      description: "Διάγνωση ηλεκτρικών και ηλεκτρονικών συστημάτων.",
+      icon: "bolt",
+    },
+    {
+      name: "Air condition αυτοκινήτου",
+      description: "Έλεγχος, γέμισμα και επισκευή κλιματισμού.",
+      icon: "leaf",
+    },
+    {
+      name: "Μπαταρίες & μίζες",
+      description: "Έλεγχος και αντικατάσταση μπαταρίας, μίζας, δυναμό.",
+      icon: "car",
+    },
+    {
+      name: "Φώτα & αισθητήρες",
+      description: "Επισκευή φωτισμού και αισθητήρων.",
+      icon: "check",
+    },
   ],
   tires: [
-    { name: "Ελαστικά", description: "Πώληση και τοποθέτηση ελαστικών για όλα τα οχήματα.", icon: "car" },
-    { name: "Ζυγοστάθμιση", description: "Ηλεκτρονική ζυγοστάθμιση τροχών.", icon: "check" },
-    { name: "Ευθυγράμμιση", description: "Σωστή γεωμετρία για ασφαλή οδήγηση και λιγότερη φθορά.", icon: "wrench" },
-    { name: "Επισκευή κλαταρίσματος", description: "Γρήγορη επισκευή όπου είναι ασφαλές.", icon: "bolt" },
+    {
+      name: "Ελαστικά",
+      description: "Πώληση και τοποθέτηση ελαστικών για όλα τα οχήματα.",
+      icon: "car",
+    },
+    {
+      name: "Ζυγοστάθμιση",
+      description: "Ηλεκτρονική ζυγοστάθμιση τροχών.",
+      icon: "check",
+    },
+    {
+      name: "Ευθυγράμμιση",
+      description: "Σωστή γεωμετρία για ασφαλή οδήγηση και λιγότερη φθορά.",
+      icon: "wrench",
+    },
+    {
+      name: "Επισκευή κλαταρίσματος",
+      description: "Γρήγορη επισκευή όπου είναι ασφαλές.",
+      icon: "bolt",
+    },
   ],
   physiotherapy: [
-    { name: "Μυοσκελετικά προβλήματα", description: "Αντιμετώπιση πόνου σε μέση, αυχένα, ώμους και γόνατα.", icon: "heart" },
-    { name: "Αθλητικές κακώσεις", description: "Αποκατάσταση και επιστροφή στη δραστηριότητα.", icon: "bolt" },
-    { name: "Μετεγχειρητική αποκατάσταση", description: "Πρόγραμμα αποκατάστασης μετά από χειρουργείο.", icon: "shield" },
-    { name: "Θεραπευτική άσκηση", description: "Εξατομικευμένο πρόγραμμα ενδυνάμωσης.", icon: "check" },
+    {
+      name: "Μυοσκελετικά προβλήματα",
+      description: "Αντιμετώπιση πόνου σε μέση, αυχένα, ώμους και γόνατα.",
+      icon: "heart",
+    },
+    {
+      name: "Αθλητικές κακώσεις",
+      description: "Αποκατάσταση και επιστροφή στη δραστηριότητα.",
+      icon: "bolt",
+    },
+    {
+      name: "Μετεγχειρητική αποκατάσταση",
+      description: "Πρόγραμμα αποκατάστασης μετά από χειρουργείο.",
+      icon: "shield",
+    },
+    {
+      name: "Θεραπευτική άσκηση",
+      description: "Εξατομικευμένο πρόγραμμα ενδυνάμωσης.",
+      icon: "check",
+    },
   ],
   dental: [
-    { name: "Προληπτικός έλεγχος & καθαρισμός", description: "Τακτική φροντίδα για υγιή δόντια και ούλα.", icon: "sparkles" },
-    { name: "Σφραγίσματα", description: "Αισθητικές αποκαταστάσεις.", icon: "check" },
-    { name: "Λεύκανση", description: "Πιο λαμπερό χαμόγελο με ασφαλείς μεθόδους.", icon: "star" },
-    { name: "Παιδοδοντία", description: "Φροντίδα για τους μικρούς μας φίλους.", icon: "smile" },
+    {
+      name: "Προληπτικός έλεγχος & καθαρισμός",
+      description: "Τακτική φροντίδα για υγιή δόντια και ούλα.",
+      icon: "sparkles",
+    },
+    {
+      name: "Σφραγίσματα",
+      description: "Αισθητικές αποκαταστάσεις.",
+      icon: "check",
+    },
+    {
+      name: "Λεύκανση",
+      description: "Πιο λαμπερό χαμόγελο με ασφαλείς μεθόδους.",
+      icon: "star",
+    },
+    {
+      name: "Παιδοδοντία",
+      description: "Φροντίδα για τους μικρούς μας φίλους.",
+      icon: "smile",
+    },
   ],
   medical: [
-    { name: "Κλινική εξέταση", description: "Ολοκληρωμένη αξιολόγηση και καθοδήγηση.", icon: "stethoscope" },
-    { name: "Προληπτικός έλεγχος", description: "Τακτικός έλεγχος για την πρόληψη.", icon: "shield" },
-    { name: "Παρακολούθηση", description: "Συνεχής φροντίδα και επανεκτιμήσεις.", icon: "heart" },
+    {
+      name: "Κλινική εξέταση",
+      description: "Ολοκληρωμένη αξιολόγηση και καθοδήγηση.",
+      icon: "stethoscope",
+    },
+    {
+      name: "Προληπτικός έλεγχος",
+      description: "Τακτικός έλεγχος για την πρόληψη.",
+      icon: "shield",
+    },
+    {
+      name: "Παρακολούθηση",
+      description: "Συνεχής φροντίδα και επανεκτιμήσεις.",
+      icon: "heart",
+    },
   ],
   beauty: [
-    { name: "Περιποίηση προσώπου", description: "Θεραπείες καθαρισμού και ενυδάτωσης.", icon: "sparkles" },
-    { name: "Μανικιούρ & πεντικιούρ", description: "Περιποίηση νυχιών με προσοχή στη λεπτομέρεια.", icon: "star" },
-    { name: "Αποτρίχωση", description: "Λύσεις αποτρίχωσης για όλο το σώμα.", icon: "check" },
+    {
+      name: "Περιποίηση προσώπου",
+      description: "Θεραπείες καθαρισμού και ενυδάτωσης.",
+      icon: "sparkles",
+    },
+    {
+      name: "Μανικιούρ & πεντικιούρ",
+      description: "Περιποίηση νυχιών με προσοχή στη λεπτομέρεια.",
+      icon: "star",
+    },
+    {
+      name: "Αποτρίχωση",
+      description: "Λύσεις αποτρίχωσης για όλο το σώμα.",
+      icon: "check",
+    },
     { name: "Μασάζ", description: "Χαλάρωση και ευεξία.", icon: "heart" },
   ],
   dietitian: [
-    { name: "Εξατομικευμένο πρόγραμμα διατροφής", description: "Πρόγραμμα με βάση τις ανάγκες και τους στόχους σας.", icon: "leaf" },
-    { name: "Διαχείριση βάρους", description: "Σταδιακή, βιώσιμη αλλαγή συνηθειών.", icon: "check" },
-    { name: "Αθλητική διατροφή", description: "Διατροφή για απόδοση και αποκατάσταση.", icon: "bolt" },
+    {
+      name: "Εξατομικευμένο πρόγραμμα διατροφής",
+      description: "Πρόγραμμα με βάση τις ανάγκες και τους στόχους σας.",
+      icon: "leaf",
+    },
+    {
+      name: "Διαχείριση βάρους",
+      description: "Σταδιακή, βιώσιμη αλλαγή συνηθειών.",
+      icon: "check",
+    },
+    {
+      name: "Αθλητική διατροφή",
+      description: "Διατροφή για απόδοση και αποκατάσταση.",
+      icon: "bolt",
+    },
   ],
   taverna: [
-    { name: "Μαγειρευτά ημέρας", description: "Σπιτικά φαγητά που αλλάζουν καθημερινά.", icon: "utensils" },
-    { name: "Ψητά στα κάρβουνα", description: "Μπριζόλες, παϊδάκια, μπιφτέκια και λουκάνικο.", icon: "star" },
-    { name: "Μεζέδες & σαλάτες", description: "Για να μοιραστείτε με την παρέα.", icon: "leaf" },
-    { name: "Κρασί & τσίπουρο", description: "Επιλογές για να συνοδεύσετε το φαγητό σας.", icon: "heart" },
+    {
+      name: "Μαγειρευτά ημέρας",
+      description: "Σπιτικά φαγητά που αλλάζουν καθημερινά.",
+      icon: "utensils",
+    },
+    {
+      name: "Ψητά στα κάρβουνα",
+      description: "Μπριζόλες, παϊδάκια, μπιφτέκια και λουκάνικο.",
+      icon: "star",
+    },
+    {
+      name: "Μεζέδες & σαλάτες",
+      description: "Για να μοιραστείτε με την παρέα.",
+      icon: "leaf",
+    },
+    {
+      name: "Κρασί & τσίπουρο",
+      description: "Επιλογές για να συνοδεύσετε το φαγητό σας.",
+      icon: "heart",
+    },
   ],
   cafe: [
-    { name: "Καφές", description: "Espresso, φίλτρου και κρύοι καφέδες.", icon: "star" },
-    { name: "Brunch", description: "Πιάτα για πρωινό και μεσημεριανό.", icon: "utensils" },
-    { name: "Γλυκά", description: "Γλυκές επιλογές για να συνοδεύσετε τον καφέ σας.", icon: "heart" },
+    {
+      name: "Καφές",
+      description: "Espresso, φίλτρου και κρύοι καφέδες.",
+      icon: "star",
+    },
+    {
+      name: "Brunch",
+      description: "Πιάτα για πρωινό και μεσημεριανό.",
+      icon: "utensils",
+    },
+    {
+      name: "Γλυκά",
+      description: "Γλυκές επιλογές για να συνοδεύσετε τον καφέ σας.",
+      icon: "heart",
+    },
   ],
   street_food: [
-    { name: "Τυλιχτά & πιάτα", description: "Κλασικές γεύσεις, φρεσκοψημένες.", icon: "utensils" },
-    { name: "Take away", description: "Πάρτε το φαγητό σας μαζί σας.", icon: "bolt" },
-    { name: "Παραγγελίες για παρέες", description: "Επικοινωνήστε για μεγαλύτερες ποσότητες.", icon: "smile" },
+    {
+      name: "Τυλιχτά & πιάτα",
+      description: "Κλασικές γεύσεις, φρεσκοψημένες.",
+      icon: "utensils",
+    },
+    {
+      name: "Take away",
+      description: "Πάρτε το φαγητό σας μαζί σας.",
+      icon: "bolt",
+    },
+    {
+      name: "Παραγγελίες για παρέες",
+      description: "Επικοινωνήστε για μεγαλύτερες ποσότητες.",
+      icon: "smile",
+    },
   ],
   bakery: [
-    { name: "Ψωμί & αρτοσκευάσματα", description: "Φρέσκο κάθε μέρα.", icon: "leaf" },
-    { name: "Γλυκά & τούρτες", description: "Για κάθε περίσταση, και κατά παραγγελία.", icon: "heart" },
-    { name: "Πίτες", description: "Σπιτικές πίτες για πρωινό και σνακ.", icon: "utensils" },
+    {
+      name: "Ψωμί & αρτοσκευάσματα",
+      description: "Φρέσκο κάθε μέρα.",
+      icon: "leaf",
+    },
+    {
+      name: "Γλυκά & τούρτες",
+      description: "Για κάθε περίσταση, και κατά παραγγελία.",
+      icon: "heart",
+    },
+    {
+      name: "Πίτες",
+      description: "Σπιτικές πίτες για πρωινό και σνακ.",
+      icon: "utensils",
+    },
   ],
   hair_salon: [
-    { name: "Κούρεμα & χτένισμα", description: "Γυναικεία και ανδρικά κουρέματα.", icon: "scissors" },
-    { name: "Βαφή & ανταύγειες", description: "Χρώμα προσαρμοσμένο στο στυλ σας.", icon: "sparkles" },
-    { name: "Θεραπείες μαλλιών", description: "Περιποίηση και αναδόμηση.", icon: "heart" },
-    { name: "Νυφικά & βραδινά χτενίσματα", description: "Για τις ξεχωριστές σας στιγμές.", icon: "star" },
+    {
+      name: "Κούρεμα & χτένισμα",
+      description: "Γυναικεία και ανδρικά κουρέματα.",
+      icon: "scissors",
+    },
+    {
+      name: "Βαφή & ανταύγειες",
+      description: "Χρώμα προσαρμοσμένο στο στυλ σας.",
+      icon: "sparkles",
+    },
+    {
+      name: "Θεραπείες μαλλιών",
+      description: "Περιποίηση και αναδόμηση.",
+      icon: "heart",
+    },
+    {
+      name: "Νυφικά & βραδινά χτενίσματα",
+      description: "Για τις ξεχωριστές σας στιγμές.",
+      icon: "star",
+    },
   ],
   barber: [
-    { name: "Ανδρικό κούρεμα", description: "Κλασικά και μοντέρνα κουρέματα.", icon: "scissors" },
-    { name: "Περιποίηση γενειάδας", description: "Ξύρισμα και σχηματισμός.", icon: "star" },
-    { name: "Παιδικό κούρεμα", description: "Για τους μικρούς μας πελάτες.", icon: "smile" },
+    {
+      name: "Ανδρικό κούρεμα",
+      description: "Κλασικά και μοντέρνα κουρέματα.",
+      icon: "scissors",
+    },
+    {
+      name: "Περιποίηση γενειάδας",
+      description: "Ξύρισμα και σχηματισμός.",
+      icon: "star",
+    },
+    {
+      name: "Παιδικό κούρεμα",
+      description: "Για τους μικρούς μας πελάτες.",
+      icon: "smile",
+    },
   ],
   accounting: [
-    { name: "Φορολογικές δηλώσεις", description: "Ε1, Ε2, Ε9 και ΕΝΦΙΑ για ιδιώτες.", icon: "briefcase" },
-    { name: "Λογιστική υποστήριξη επιχειρήσεων", description: "Τήρηση βιβλίων και περιοδικές δηλώσεις.", icon: "check" },
-    { name: "Μισθοδοσία", description: "Διαχείριση μισθοδοσίας και ΕΡΓΑΝΗ.", icon: "euro" },
-    { name: "Σύσταση επιχείρησης", description: "Καθοδήγηση από την έναρξη εργασιών.", icon: "star" },
+    {
+      name: "Φορολογικές δηλώσεις",
+      description: "Ε1, Ε2, Ε9 και ΕΝΦΙΑ για ιδιώτες.",
+      icon: "briefcase",
+    },
+    {
+      name: "Λογιστική υποστήριξη επιχειρήσεων",
+      description: "Τήρηση βιβλίων και περιοδικές δηλώσεις.",
+      icon: "check",
+    },
+    {
+      name: "Μισθοδοσία",
+      description: "Διαχείριση μισθοδοσίας και ΕΡΓΑΝΗ.",
+      icon: "euro",
+    },
+    {
+      name: "Σύσταση επιχείρησης",
+      description: "Καθοδήγηση από την έναρξη εργασιών.",
+      icon: "star",
+    },
   ],
   legal: [
-    { name: "Αστικό δίκαιο", description: "Συμβάσεις, μισθώσεις, διαφορές.", icon: "briefcase" },
-    { name: "Οικογενειακό δίκαιο", description: "Υποθέσεις οικογενειακού δικαίου με διακριτικότητα.", icon: "heart" },
-    { name: "Ακίνητα", description: "Έλεγχος τίτλων και μεταβιβάσεις.", icon: "shield" },
+    {
+      name: "Αστικό δίκαιο",
+      description: "Συμβάσεις, μισθώσεις, διαφορές.",
+      icon: "briefcase",
+    },
+    {
+      name: "Οικογενειακό δίκαιο",
+      description: "Υποθέσεις οικογενειακού δικαίου με διακριτικότητα.",
+      icon: "heart",
+    },
+    {
+      name: "Ακίνητα",
+      description: "Έλεγχος τίτλων και μεταβιβάσεις.",
+      icon: "shield",
+    },
   ],
   home_services: [
-    { name: "Επισκευές & βλάβες", description: "Άμεση ανταπόκριση σε βλάβες του σπιτιού.", icon: "wrench" },
-    { name: "Εγκαταστάσεις", description: "Νέες εγκαταστάσεις με σωστές προδιαγραφές.", icon: "bolt" },
-    { name: "Συντήρηση", description: "Τακτικός έλεγχος για να αποφύγετε προβλήματα.", icon: "check" },
-    { name: "Δωρεάν εκτίμηση", description: "Ενημέρωση για το κόστος πριν ξεκινήσουμε.", icon: "euro" },
+    {
+      name: "Επισκευές & βλάβες",
+      description: "Άμεση ανταπόκριση σε βλάβες του σπιτιού.",
+      icon: "wrench",
+    },
+    {
+      name: "Εγκαταστάσεις",
+      description: "Νέες εγκαταστάσεις με σωστές προδιαγραφές.",
+      icon: "bolt",
+    },
+    {
+      name: "Συντήρηση",
+      description: "Τακτικός έλεγχος για να αποφύγετε προβλήματα.",
+      icon: "check",
+    },
+    {
+      name: "Δωρεάν εκτίμηση",
+      description: "Ενημέρωση για το κόστος πριν ξεκινήσουμε.",
+      icon: "euro",
+    },
   ],
   fitness: [
-    { name: "Ομαδικά προγράμματα", description: "Προπονήσεις σε μικρές ομάδες.", icon: "smile" },
-    { name: "Personal training", description: "Εξατομικευμένη καθοδήγηση.", icon: "bolt" },
-    { name: "Pilates / Yoga", description: "Ενδυνάμωση, ευλυγισία και ισορροπία.", icon: "leaf" },
+    {
+      name: "Ομαδικά προγράμματα",
+      description: "Προπονήσεις σε μικρές ομάδες.",
+      icon: "smile",
+    },
+    {
+      name: "Personal training",
+      description: "Εξατομικευμένη καθοδήγηση.",
+      icon: "bolt",
+    },
+    {
+      name: "Pilates / Yoga",
+      description: "Ενδυνάμωση, ευλυγισία και ισορροπία.",
+      icon: "leaf",
+    },
   ],
   generic: [
-    { name: "Κύρια υπηρεσία", description: "Περιγράψτε εδώ τη βασική σας υπηρεσία.", icon: "star" },
-    { name: "Συμβουλευτική", description: "Σας καθοδηγούμε στην καλύτερη λύση.", icon: "briefcase" },
-    { name: "Υποστήριξη", description: "Είμαστε δίπλα σας και μετά την εξυπηρέτηση.", icon: "check" },
+    {
+      name: "Κύρια υπηρεσία",
+      description: "Περιγράψτε εδώ τη βασική σας υπηρεσία.",
+      icon: "star",
+    },
+    {
+      name: "Συμβουλευτική",
+      description: "Σας καθοδηγούμε στην καλύτερη λύση.",
+      icon: "briefcase",
+    },
+    {
+      name: "Υποστήριξη",
+      description: "Είμαστε δίπλα σας και μετά την εξυπηρέτηση.",
+      icon: "check",
+    },
   ],
 };
 
@@ -520,15 +1173,43 @@ const THEME_ICONS: Record<ReviewTheme, DemoIcon> = {
   atmosphere: "heart",
 };
 
-const THEME_HIGHLIGHT_COPY: Record<ReviewTheme, { title: string; description: string }> = {
-  speed: { title: "Γρήγορη εξυπηρέτηση", description: "Οι πελάτες μας ξεχωρίζουν την ταχύτητα και τη συνέπεια στον χρόνο." },
-  reliability: { title: "Αξιοπιστία", description: "Πελάτες που μας εμπιστεύονται ξανά και ξανά." },
-  honesty_price: { title: "Τίμιες τιμές", description: "Ξεκάθαρο κόστος, χωρίς εκπλήξεις." },
-  cleanliness: { title: "Καθαριότητα", description: "Ένας προσεγμένος, πεντακάθαρος χώρος." },
-  friendliness: { title: "Φιλική εξυπηρέτηση", description: "Ευγένεια και χαμόγελο σε κάθε επίσκεψη." },
-  expertise: { title: "Επαγγελματισμός", description: "Γνώση και εμπειρία που φαίνεται στο αποτέλεσμα." },
-  quality: { title: "Ποιότητα", description: "Προσοχή στη λεπτομέρεια σε ό,τι κάνουμε." },
-  atmosphere: { title: "Όμορφη ατμόσφαιρα", description: "Ένας χώρος όπου νιώθετε άνετα." },
+const THEME_HIGHLIGHT_COPY: Record<
+  ReviewTheme,
+  { title: string; description: string }
+> = {
+  speed: {
+    title: "Γρήγορη εξυπηρέτηση",
+    description:
+      "Οι πελάτες μας ξεχωρίζουν την ταχύτητα και τη συνέπεια στον χρόνο.",
+  },
+  reliability: {
+    title: "Αξιοπιστία",
+    description: "Πελάτες που μας εμπιστεύονται ξανά και ξανά.",
+  },
+  honesty_price: {
+    title: "Τίμιες τιμές",
+    description: "Ξεκάθαρο κόστος, χωρίς εκπλήξεις.",
+  },
+  cleanliness: {
+    title: "Καθαριότητα",
+    description: "Ένας προσεγμένος, πεντακάθαρος χώρος.",
+  },
+  friendliness: {
+    title: "Φιλική εξυπηρέτηση",
+    description: "Ευγένεια και χαμόγελο σε κάθε επίσκεψη.",
+  },
+  expertise: {
+    title: "Επαγγελματισμός",
+    description: "Γνώση και εμπειρία που φαίνεται στο αποτέλεσμα.",
+  },
+  quality: {
+    title: "Ποιότητα",
+    description: "Προσοχή στη λεπτομέρεια σε ό,τι κάνουμε.",
+  },
+  atmosphere: {
+    title: "Όμορφη ατμόσφαιρα",
+    description: "Ένας χώρος όπου νιώθετε άνετα.",
+  },
 };
 
 const ICON_BY_PRESET: Record<PresetKey, DemoIcon> = {
@@ -542,21 +1223,42 @@ const ICON_BY_PRESET: Record<PresetKey, DemoIcon> = {
 /* Ωράριο                                                                     */
 /* ========================================================================== */
 
-const ISO_DAY_LABELS = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"] as const;
+const ISO_DAY_LABELS = [
+  "Δευτέρα",
+  "Τρίτη",
+  "Τετάρτη",
+  "Πέμπτη",
+  "Παρασκευή",
+  "Σάββατο",
+  "Κυριακή",
+] as const;
 
 /** Google day (0=Κυρ) -> ISO (1=Δευ ... 7=Κυρ) */
 const toIsoDay = (googleDay: number) => (googleDay === 0 ? 7 : googleDay);
 
-export function buildHoursDays(hours: OpeningHours | null): { days: DemoHoursDay[]; note: string | null } {
+export function buildHoursDays(hours: OpeningHours | null): {
+  days: DemoHoursDay[];
+  note: string | null;
+} {
   if (!hours) return { days: [], note: null };
   if (hours.alwaysOpen) {
     return {
-      days: ISO_DAY_LABELS.map((label, i) => ({ isoDay: i + 1, label, isOpen: true, ranges: [{ open: "00:00", close: "24:00" }] })),
+      days: ISO_DAY_LABELS.map((label, i) => ({
+        isoDay: i + 1,
+        label,
+        isOpen: true,
+        ranges: [{ open: "00:00", close: "24:00" }],
+      })),
       note: "Ανοιχτά 24 ώρες, 7 ημέρες την εβδομάδα.",
     };
   }
   if (!hours.periods.length) {
-    return { days: [], note: hours.weekdayText.length ? clip(hours.weekdayText.join(" · "), 200) : null };
+    return {
+      days: [],
+      note: hours.weekdayText.length
+        ? clip(hours.weekdayText.join(" · "), 200)
+        : null,
+    };
   }
   const days: DemoHoursDay[] = ISO_DAY_LABELS.map((label, i) => {
     const isoDay = i + 1;
@@ -574,13 +1276,20 @@ export function buildHoursDays(hours: OpeningHours | null): { days: DemoHoursDay
 /* Rule-based draft (MockAIProvider)                                          */
 /* ========================================================================== */
 
-function pickDemoReviews(reviews: readonly PlaceReview[], analysis: ReviewAnalysis, limit = 6): DemoReview[] {
-  const themedAuthors = new Set(analysis.themes.flatMap((t) => t.quotes.map((q) => q.author)));
+function pickDemoReviews(
+  reviews: readonly PlaceReview[],
+  analysis: ReviewAnalysis,
+  limit = 6,
+): DemoReview[] {
+  const themedAuthors = new Set(
+    analysis.themes.flatMap((t) => t.quotes.map((q) => q.author)),
+  );
   return [...reviews]
     .filter((r) => r.rating >= 4 && r.text.trim().length >= 25)
     .sort(
       (a, b) =>
-        Number(themedAuthors.has(b.author)) - Number(themedAuthors.has(a.author)) ||
+        Number(themedAuthors.has(b.author)) -
+          Number(themedAuthors.has(a.author)) ||
         b.rating - a.rating ||
         Math.abs(a.text.length - 180) - Math.abs(b.text.length - 180),
     )
@@ -593,17 +1302,27 @@ function pickDemoReviews(reviews: readonly PlaceReview[], analysis: ReviewAnalys
     }));
 }
 
-function buildHighlights(preset: PresetDefinition, analysis: ReviewAnalysis): DemoHighlight[] {
-  const fromReviews: DemoHighlight[] = analysis.themes.slice(0, 3).map((insight) => {
-    const quote = insight.quotes[0];
-    return {
-      icon: THEME_ICONS[insight.theme],
-      title: THEME_HIGHLIGHT_COPY[insight.theme].title,
-      description: THEME_HIGHLIGHT_COPY[insight.theme].description,
-      theme: insight.theme,
-      evidence: quote ? { quote: clip(quote.text, 220), author: clip(quote.author, 80) } : null,
-    };
-  });
+function buildHighlights(
+  preset: PresetDefinition,
+  analysis: ReviewAnalysis,
+): DemoHighlight[] {
+  // Κάθε απόσπασμα κριτικής χρησιμοποιείται μία φορά (μια κριτική συχνά ταιριάζει σε πολλά θέματα).
+  const usedQuotes = new Set<string>();
+  const fromReviews: DemoHighlight[] = analysis.themes
+    .slice(0, 3)
+    .map((insight) => {
+      const quote = insight.quotes.find((q) => !usedQuotes.has(q.text));
+      if (quote) usedQuotes.add(quote.text);
+      return {
+        icon: THEME_ICONS[insight.theme],
+        title: THEME_HIGHLIGHT_COPY[insight.theme].title,
+        description: THEME_HIGHLIGHT_COPY[insight.theme].description,
+        theme: insight.theme,
+        evidence: quote
+          ? { quote: clip(quote.text, 220), author: clip(quote.author, 80) }
+          : null,
+      };
+    });
   const usedTitles = new Set(fromReviews.map((h) => h.title));
   const fill = preset.fallbackHighlights
     .filter((h) => !usedTitles.has(h.title))
@@ -611,29 +1330,50 @@ function buildHighlights(preset: PresetDefinition, analysis: ReviewAnalysis): De
   return [...fromReviews, ...fill].slice(0, 3);
 }
 
-function buildCtas(lead: DemoSourceLead, preset: PresetDefinition): { primary: Cta; secondary: Cta | null } {
+function buildCtas(
+  lead: DemoSourceLead,
+  preset: PresetDefinition,
+): { primary: Cta; secondary: Cta | null } {
   const directions: Cta | null =
-    lead.google_maps_url || (lead.lat !== null && lead.lng !== null) || lead.address
+    lead.google_maps_url ||
+    (lead.lat !== null && lead.lng !== null) ||
+    lead.address
       ? { label: "Οδηγίες χάρτη", action: "directions", target: null }
       : null;
   if (lead.phone_e164) {
     return {
-      primary: { label: lead.phone_is_mobile ? preset.primaryCtaLabel : "Καλέστε μας", action: "call", target: null },
+      primary: {
+        label: lead.phone_is_mobile ? preset.primaryCtaLabel : "Καλέστε μας",
+        action: "call",
+        target: null,
+      },
       secondary: lead.phone_is_mobile
         ? { label: "Μήνυμα σε WhatsApp", action: "whatsapp", target: null }
         : directions,
     };
   }
   if (lead.email) {
-    return { primary: { label: "Στείλτε email", action: "email", target: null }, secondary: directions };
+    return {
+      primary: { label: "Στείλτε email", action: "email", target: null },
+      secondary: directions,
+    };
   }
   return {
-    primary: directions ?? { label: "Δείτε τις υπηρεσίες", action: "anchor", target: "#services" },
-    secondary: directions ? { label: "Δείτε τις υπηρεσίες", action: "anchor", target: "#services" } : null,
+    primary: directions ?? {
+      label: "Δείτε τις υπηρεσίες",
+      action: "anchor",
+      target: "#services",
+    },
+    secondary: directions
+      ? { label: "Δείτε τις υπηρεσίες", action: "anchor", target: "#services" }
+      : null,
   };
 }
 
-export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGenerationOptions = {}): {
+export function buildRuleBasedDemo(
+  lead: DemoSourceLead,
+  options: DemoGenerationOptions = {},
+): {
   content: DemoContentJSON;
   analysis: ReviewAnalysis;
 } {
@@ -658,11 +1398,14 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
 
   // Hero
   const topTheme = analysis.topTheme;
-  const titleTemplate = (topTheme && preset.heroTitles[topTheme]) || preset.heroTitles.default;
+  const titleTemplate =
+    (topTheme && preset.heroTitles[topTheme]) || preset.heroTitles.default;
   const heroTitle = clip(titleTemplate.replace("{inCity}", inCity), 120);
 
   const hasSocialProof = lead.rating !== null && lead.review_count >= 5;
-  const themePhrases = analysis.themes.slice(0, 2).map((t) => REVIEW_THEME_PHRASES[t.theme].phrase);
+  const themePhrases = analysis.themes
+    .slice(0, 2)
+    .map((t) => REVIEW_THEME_PHRASES[t.theme].phrase);
   let subtitle = preset.defaultSubtitle;
   if (hasSocialProof) {
     const proof = `${formatRatingEl(lead.rating!)}★ από ${pluralizeReviews(lead.review_count)} στο Google.`;
@@ -674,8 +1417,12 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
   const ctas = buildCtas(lead, preset);
 
   // Photos
-  const resolvePhoto = options.resolvePhotoUrl ?? ((p: LeadCandidate["photos"][number]) => p.url ?? null);
-  const photoUrls = lead.photos.map((p) => resolvePhoto(p)).filter((u): u is string => Boolean(u));
+  const resolvePhoto =
+    options.resolvePhotoUrl ??
+    ((p: LeadCandidate["photos"][number]) => p.url ?? null);
+  const photoUrls = lead.photos
+    .map((p) => resolvePhoto(p))
+    .filter((u): u is string => Boolean(u));
 
   // About — πρώτο πληθυντικό πρόσωπο: αποφεύγει λάθη άρθρου με ονόματα όπως «Του Θανάση».
   const showArea = Boolean(lead.area) && normalizeGreek(lead.area) !== "κεντρο";
@@ -691,18 +1438,30 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
     );
   }
 
-  const services = (SERVICE_CATALOG[sector.key] ?? SERVICE_CATALOG.generic!).map((s) => ({ ...s }));
+  const services = (
+    SERVICE_CATALOG[sector.key] ?? SERVICE_CATALOG.generic!
+  ).map((s) => ({ ...s }));
   const hours = buildHoursDays(lead.opening_hours);
   const reviews = pickDemoReviews(lead.reviews, analysis);
   const highlights = buildHighlights(preset, analysis);
-  const faq = preset.faq(ctx).map((f) => ({ question: clip(f.question, 160), answer: clip(f.answer, 600) }));
+  const faq = preset
+    .faq(ctx)
+    .map((f) => ({
+      question: clip(f.question, 160),
+      answer: clip(f.answer, 600),
+    }));
 
-  const enabled = Object.fromEntries(DEMO_SECTION_KEYS.map((k) => [k, true])) as Record<DemoSectionKey, boolean>;
+  const enabled = Object.fromEntries(
+    DEMO_SECTION_KEYS.map((k) => [k, true]),
+  ) as Record<DemoSectionKey, boolean>;
   enabled.reviews = reviews.length > 0;
   enabled.gallery = photoUrls.length >= 2;
   enabled.hours = hours.days.length > 0 || Boolean(hours.note);
 
-  const seoTitle = clip(`${name} | ${categoryLabel}${city ? ` ${city}` : ""}`, 70);
+  const seoTitle = clip(
+    `${name} | ${categoryLabel}${city ? ` ${city}` : ""}`,
+    70,
+  );
   const seoDescription = clip(
     `${name}: ${categoryLabel.toLowerCase()} ${inCity}.${hasSocialProof ? ` ${formatRatingEl(lead.rating!)}★ από ${pluralizeReviews(lead.review_count)}.` : ""}${lead.phone ? ` Τηλ. ${lead.phone}.` : ""}`,
     170,
@@ -731,12 +1490,20 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
       primaryCta: ctas.primary,
       secondaryCta: ctas.secondary,
       badge: hasSocialProof
-        ? { rating: lead.rating!, reviewCount: lead.review_count, label: `${formatRatingEl(lead.rating!)} στο Google` }
+        ? {
+            rating: lead.rating!,
+            reviewCount: lead.review_count,
+            label: `${formatRatingEl(lead.rating!)} στο Google`,
+          }
         : null,
       imageUrl: photoUrls[0] ?? null,
     },
     highlights: { title: preset.highlightsTitle, items: highlights },
-    services: { title: preset.servicesTitle, intro: preset.servicesIntro, items: services },
+    services: {
+      title: preset.servicesTitle,
+      intro: preset.servicesIntro,
+      items: services,
+    },
     about: {
       title: "Λίγα λόγια για εμάς",
       paragraphs: aboutParagraphs.map((p) => clip(p, 900)),
@@ -746,13 +1513,26 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
       title: "Τι λένε οι πελάτες μας",
       aggregate:
         lead.rating !== null && lead.review_count > 0
-          ? { rating: lead.rating, count: lead.review_count, sourceLabel: "Google" }
+          ? {
+              rating: lead.rating,
+              count: lead.review_count,
+              sourceLabel: "Google",
+            }
           : null,
       items: reviews,
     },
     gallery: {
       title: "Φωτογραφίες",
-      images: photoUrls.slice(0, 12).map((url, i) => ({ url, alt: clip(`${name} — φωτογραφία ${i + 1}`, 160) })),
+      images: photoUrls
+        .slice(0, 12)
+        .map((url, i) => ({
+          url,
+          alt: clip(`${name} — φωτογραφία ${i + 1}`, 160),
+        })),
+    },
+    process: {
+      title: preset.processTitle,
+      steps: preset.processSteps.map((st) => ({ ...st })),
     },
     faq: { title: "Συχνές ερωτήσεις", items: faq },
     hours: { title: "Ωράριο λειτουργίας", days: hours.days, note: hours.note },
@@ -774,7 +1554,9 @@ export function buildRuleBasedDemo(lead: DemoSourceLead, options: DemoGeneration
       mapsUrl: lead.google_maps_url,
       lat: lead.lat,
       lng: lead.lng,
-      socialLinks: lead.social_links.filter((s) => s.platform !== "directory").slice(0, 10),
+      socialLinks: lead.social_links
+        .filter((s) => s.platform !== "directory")
+        .slice(0, 10),
     },
     footer: {
       tagline: preset.footerTagline,
@@ -793,7 +1575,10 @@ export class MockAIProvider implements AIProvider {
   readonly id = "mock" as const;
   readonly model = null;
 
-  async generateDemoContent(lead: DemoSourceLead, options?: DemoGenerationOptions): Promise<DemoGenerationResult> {
+  async generateDemoContent(
+    lead: DemoSourceLead,
+    options?: DemoGenerationOptions,
+  ): Promise<DemoGenerationResult> {
     const { content, analysis } = buildRuleBasedDemo(lead, options);
     return { content, generator: "mock", model: null, warnings: [], analysis };
   }
@@ -826,6 +1611,9 @@ const CopyPatchSchema = z.object({
   services: z.array(z.object({ name: z.string(), description: z.string() })),
   aboutTitle: z.string(),
   aboutParagraphs: z.array(z.string()),
+  processSteps: z.array(
+    z.object({ title: z.string(), description: z.string() }),
+  ),
   faq: z.array(z.object({ question: z.string(), answer: z.string() })),
   contactCtaTitle: z.string(),
   contactCtaText: z.string(),
@@ -840,10 +1628,12 @@ You receive the business facts, an analysis of what customers praise in their Go
 Accuracy matters more than persuasion, because the owner will see this page before agreeing to anything:
 - Use only facts present in the input. Do not invent years in business, certifications, awards, brands, prices, staff names, or services the business type would not plausibly offer.
 - Ground the hero and highlights in the review themes when they exist; paraphrase customers, don't fabricate quotes.
-- Services may be refined for the business type, but keep them typical and modest (4 to 6 items).
+- Services may be refined for the business type, but keep them typical and modest (4 to 6 items). Each service description should say concretely what the customer gets, in one or two sentences. Never state prices.
+- processSteps describe how a visit or job works from the customer's side (3 or 4 short steps, keep the draft's count). Plain, concrete, no promises the business has not made.
+- Write like a good local copywriter, not like an ad: specific nouns over adjectives, short sentences, no filler such as «ποιότητα και επαγγελματισμός».
 - Address readers with the polite plural (εσείς). Correct Greek accents and grammar. No emojis, no exclamation-mark spam, no clichés like «ο απόλυτος προορισμός».
 
-Length limits (characters): seoTitle 60, seoDescription 155, heroEyebrow 60, heroTitle 70, heroSubtitle 220, primaryCtaLabel 30, highlight title 50, highlight description 160, service name 60, service description 160, aboutParagraphs 2 to 3 items of up to 400 each, faq 3 to 5 items with answers up to 300, contactCtaTitle 80, contactCtaText 250, footerTagline 120.
+Length limits (characters): seoTitle 60, seoDescription 155, heroEyebrow 60, heroTitle 70, heroSubtitle 220, primaryCtaLabel 30, highlight title 50, highlight description 160, service name 60, service description 160, aboutParagraphs 2 to 3 items of up to 400 each, processSteps title 40 and description 140, faq 3 to 5 items with answers up to 300, contactCtaTitle 80, contactCtaText 250, footerTagline 120.
 Return exactly 3 highlights; set theme to the review theme each one is based on, or null.`;
 
 export class LLMAdapter implements AIProvider {
@@ -854,12 +1644,21 @@ export class LLMAdapter implements AIProvider {
     this.model = llm.model;
   }
 
-  async generateDemoContent(lead: DemoSourceLead, options: DemoGenerationOptions = {}): Promise<DemoGenerationResult> {
+  async generateDemoContent(
+    lead: DemoSourceLead,
+    options: DemoGenerationOptions = {},
+  ): Promise<DemoGenerationResult> {
     const { content: draft, analysis } = buildRuleBasedDemo(lead, options);
     const warnings: string[] = [];
     const fallback = (reason: string): DemoGenerationResult => {
       warnings.push(`${reason} Χρησιμοποιήθηκε το αυτόματο κείμενο.`);
-      return { content: draft, generator: "mock", model: null, warnings, analysis };
+      return {
+        content: draft,
+        generator: "mock",
+        model: null,
+        warnings,
+        analysis,
+      };
     };
 
     const payload = {
@@ -893,11 +1692,19 @@ export class LLMAdapter implements AIProvider {
         heroSubtitle: draft.hero.subtitle,
         primaryCtaLabel: draft.hero.primaryCta.label,
         highlightsTitle: draft.highlights.title,
-        highlights: draft.highlights.items.map((h) => ({ theme: h.theme ?? null, title: h.title, description: h.description })),
+        highlights: draft.highlights.items.map((h) => ({
+          theme: h.theme ?? null,
+          title: h.title,
+          description: h.description,
+        })),
         servicesIntro: draft.services.intro,
-        services: draft.services.items.map((s) => ({ name: s.name, description: s.description })),
+        services: draft.services.items.map((s) => ({
+          name: s.name,
+          description: s.description,
+        })),
         aboutTitle: draft.about.title,
         aboutParagraphs: draft.about.paragraphs,
+        processSteps: draft.process?.steps ?? [],
         faq: draft.faq.items,
         contactCtaTitle: draft.contact.ctaTitle,
         contactCtaText: draft.contact.ctaText,
@@ -912,27 +1719,46 @@ export class LLMAdapter implements AIProvider {
     });
     if (!result.ok) return fallback(result.warning);
 
-    const validated = DemoContentSchema.safeParse(mergeCopyPatch(draft, result.data));
-    if (!validated.success) return fallback("Το κείμενο του μοντέλου δεν πέρασε τον έλεγχο.");
-    return { content: validated.data, generator: "llm", model: result.model, warnings, analysis };
+    const validated = DemoContentSchema.safeParse(
+      mergeCopyPatch(draft, result.data),
+    );
+    if (!validated.success)
+      return fallback("Το κείμενο του μοντέλου δεν πέρασε τον έλεγχο.");
+    return {
+      content: validated.data,
+      generator: "llm",
+      model: result.model,
+      warnings,
+      analysis,
+    };
   }
 }
 
 /** Συγχωνεύει το copy του LLM στο draft. Γεγονότα/CTA actions/κριτικές μένουν από το draft. */
-function mergeCopyPatch(draft: DemoContentJSON, patch: CopyPatch): DemoContentJSON {
+function mergeCopyPatch(
+  draft: DemoContentJSON,
+  patch: CopyPatch,
+): DemoContentJSON {
   const evidenceByTheme = new Map(
-    draft.highlights.items.filter((h) => h.theme).map((h) => [h.theme!, h.evidence ?? null]),
+    draft.highlights.items
+      .filter((h) => h.theme)
+      .map((h) => [h.theme!, h.evidence ?? null]),
   );
-  const highlights: DemoHighlight[] = patch.highlights.slice(0, 3).map((h, i) => {
-    const theme = h.theme ?? null;
-    return {
-      icon: theme ? THEME_ICONS[theme] : draft.highlights.items[i]?.icon ?? ICON_BY_PRESET[draft.meta.presetKey],
-      title: clip(h.title, 70),
-      description: clip(h.description, 260),
-      theme,
-      evidence: theme ? evidenceByTheme.get(theme) ?? null : null,
-    };
-  });
+  const highlights: DemoHighlight[] = patch.highlights
+    .slice(0, 3)
+    .map((h, i) => {
+      const theme = h.theme ?? null;
+      return {
+        icon: theme
+          ? THEME_ICONS[theme]
+          : (draft.highlights.items[i]?.icon ??
+            ICON_BY_PRESET[draft.meta.presetKey]),
+        title: clip(h.title, 70),
+        description: clip(h.description, 260),
+        theme,
+        evidence: theme ? (evidenceByTheme.get(theme) ?? null) : null,
+      };
+    });
 
   const services: DemoService[] = patch.services.slice(0, 8).map((s, i) => ({
     name: clip(s.name, 80),
@@ -941,14 +1767,16 @@ function mergeCopyPatch(draft: DemoContentJSON, patch: CopyPatch): DemoContentJS
     priceHint: null,
   }));
 
-  const nonEmpty = <T>(items: T[], fallback: T[]) => (items.length ? items : fallback);
+  const nonEmpty = <T>(items: T[], fallback: T[]) =>
+    items.length ? items : fallback;
 
   return {
     ...draft,
     meta: {
       ...draft.meta,
       seoTitle: clip(patch.seoTitle, 70) || draft.meta.seoTitle,
-      seoDescription: clip(patch.seoDescription, 170) || draft.meta.seoDescription,
+      seoDescription:
+        clip(patch.seoDescription, 170) || draft.meta.seoDescription,
       generator: "llm",
     },
     hero: {
@@ -956,7 +1784,10 @@ function mergeCopyPatch(draft: DemoContentJSON, patch: CopyPatch): DemoContentJS
       eyebrow: clip(patch.heroEyebrow, 80) || draft.hero.eyebrow,
       title: clip(patch.heroTitle, 120) || draft.hero.title,
       subtitle: clip(patch.heroSubtitle, 320) || draft.hero.subtitle,
-      primaryCta: { ...draft.hero.primaryCta, label: clip(patch.primaryCtaLabel, 60) || draft.hero.primaryCta.label },
+      primaryCta: {
+        ...draft.hero.primaryCta,
+        label: clip(patch.primaryCtaLabel, 60) || draft.hero.primaryCta.label,
+      },
     },
     highlights: {
       title: clip(patch.highlightsTitle, 100) || draft.highlights.title,
@@ -971,17 +1802,38 @@ function mergeCopyPatch(draft: DemoContentJSON, patch: CopyPatch): DemoContentJS
       ...draft.about,
       title: clip(patch.aboutTitle, 100) || draft.about.title,
       paragraphs: nonEmpty(
-        patch.aboutParagraphs.map((p) => clip(p, 900)).filter(Boolean).slice(0, 4),
+        patch.aboutParagraphs
+          .map((p) => clip(p, 900))
+          .filter(Boolean)
+          .slice(0, 4),
         draft.about.paragraphs,
       ),
     },
+    process: draft.process
+      ? {
+          ...draft.process,
+          steps: nonEmpty(
+            patch.processSteps
+              .filter((st) => st.title.trim())
+              .slice(0, 4)
+              .map((st) => ({
+                title: clip(st.title, 70),
+                description: clip(st.description, 220),
+              })),
+            draft.process.steps,
+          ),
+        }
+      : draft.process,
     faq: {
       ...draft.faq,
       items: nonEmpty(
         patch.faq
           .filter((f) => f.question.trim() && f.answer.trim())
           .slice(0, 6)
-          .map((f) => ({ question: clip(f.question, 160), answer: clip(f.answer, 600) })),
+          .map((f) => ({
+            question: clip(f.question, 160),
+            answer: clip(f.answer, 600),
+          })),
         draft.faq.items,
       ),
     },
@@ -1018,7 +1870,9 @@ function randomSuffix(length = 4): string {
 
 /** π.χ. "synergeio-papadopoulou-larisa-x7k2" (λατινικοί χαρακτήρες, μοναδικό suffix). */
 export function createDemoSlug(name: string, city?: string | null): string {
-  const base = [slugify(name, 45), city ? slugify(city, 20) : null].filter(Boolean).join("-");
+  const base = [slugify(name, 45), city ? slugify(city, 20) : null]
+    .filter(Boolean)
+    .join("-");
   return `${base}-${randomSuffix()}`.slice(0, 90);
 }
 
