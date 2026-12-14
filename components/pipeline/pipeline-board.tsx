@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 
 import { updateLeadAction } from "@/app/(studio)/pipeline/actions";
 import { Badge, ScorePill } from "@/components/ui/display";
+import { shortName } from "@/lib/data/overview";
 import { Checkbox, FormMessage, Input, Select } from "@/components/ui/form";
 import {
   leadCategory,
@@ -323,6 +324,8 @@ export function PipelineBoard({
         <div className="scroll-thin -mx-4 flex gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8 lg:-mx-10 lg:px-10">
           {stages.map((stage) => {
             const items = byStage[stage];
+            // Άδειες στήλες μαζεύουν σε στενή λωρίδα· ανοίγουν όταν σέρνεις κάρτα για να δεχτούν drop.
+            const collapsed = items.length === 0 && !dragId;
             const value = items.reduce(
               (s, l) => s + (l.estimated_deal_value ?? 0),
               0,
@@ -345,12 +348,23 @@ export function PipelineBoard({
                   setOverStage(null);
                 }}
                 className={cn(
-                  "flex w-72 shrink-0 flex-col rounded-lg border bg-ink-900 transition-colors",
+                  "flex shrink-0 flex-col rounded-xl border bg-ink-900 transition-[width,background-color,border-color]",
+                  collapsed ? "w-12" : "w-[300px] xl:w-auto xl:min-w-[280px] xl:max-w-[380px] xl:flex-1 xl:basis-0",
                   overStage === stage
                     ? "border-accent/60 bg-ink-850"
                     : "border-ink-800",
                 )}
               >
+                {collapsed ? (
+                  <div className="flex flex-1 flex-col items-center gap-3 py-3" title={`${LEAD_STAGE_LABELS[stage]}: κανένα lead`}>
+                    <span className={cn("h-2 w-2 rounded-full", STAGE_ACCENT[stage])} />
+                    <span className="text-xs font-medium text-ink-400 [writing-mode:vertical-rl]">
+                      {LEAD_STAGE_LABELS[stage]}
+                    </span>
+                    <span className="tabular text-[11px] text-ink-600">0</span>
+                  </div>
+                ) : (
+                <>
                 <header className="flex items-center justify-between gap-2 border-b border-ink-800 px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <span
@@ -388,47 +402,57 @@ export function PipelineBoard({
                         onDragEnd={() => setDragId(null)}
                         onClick={() => setOpenLeadId(lead.id)}
                         className={cn(
-                          "cursor-pointer rounded-md border bg-ink-850 p-3 transition-all hover:border-ink-500",
+                          "cursor-pointer rounded-lg border bg-ink-850 p-3.5 transition-all hover:-translate-y-px hover:border-ink-500",
                           due ? "border-danger/40" : "border-ink-700",
                           dragId === lead.id && "opacity-40",
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="line-clamp-2 text-sm font-medium leading-snug text-ink-100">
-                            {lead.name}
+                        <div className="flex items-start gap-3">
+                          <h3 className="min-w-0 flex-1 text-[14px] font-semibold leading-snug text-ink-100 [overflow-wrap:anywhere]" title={lead.name}>
+                            {shortName(lead.name, 60)}
                           </h3>
                           <ScorePill score={lead.quality_score} />
                         </div>
-                        <p className="mt-1 truncate text-xs text-ink-400">
-                          {leadCategory(lead)} · {leadLocation(lead)}
-                          {lead.rating !== null
-                            ? ` · ${formatRatingEl(lead.rating)}★ (${lead.review_count})`
-                            : ""}
-                        </p>
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <dl className="mt-2 space-y-1 text-xs text-ink-400">
+                          <div className="flex items-center gap-1.5">
+                            <dt className="sr-only">Κατηγορία</dt>
+                            <CardIcon d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" />
+                            <dd className="truncate">{leadCategory(lead)}</dd>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <dt className="sr-only">Τοποθεσία</dt>
+                            <CardIcon d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0ZM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+                            <dd className="truncate">{lead.area && lead.area !== leadLocation(lead) ? `${lead.area}, ${leadLocation(lead)}` : leadLocation(lead)}</dd>
+                          </div>
+                          {lead.rating !== null || lead.phone ? (
+                            <div className="flex items-center gap-3">
+                              {lead.rating !== null ? (
+                                <dd className="tabular flex items-center gap-1">
+                                  <span className="text-warn">★</span>
+                                  <span className="text-ink-200">{formatRatingEl(lead.rating)}</span>
+                                  <span className="text-ink-500">({lead.review_count})</span>
+                                </dd>
+                              ) : null}
+                              {lead.phone ? (
+                                <dd className="tabular flex min-w-0 items-center gap-1 truncate">
+                                  <CardIcon d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
+                                  {lead.phone}
+                                </dd>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </dl>
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-ink-800 pt-2.5">
                           {demo ? (
-                            <Badge
-                              tone={demo.isPublished ? "info" : "neutral"}
-                              title="Προβολές demo"
-                            >
-                              {demo.isPublished
-                                ? `◉ ${demo.views}`
-                                : "Πρόχειρο demo"}
+                            <Badge tone={demo.isPublished ? "info" : "neutral"} title="Προβολές demo">
+                              {demo.isPublished ? `Demo · ${demo.views} ${demo.views === 1 ? "προβολή" : "προβολές"}` : "Πρόχειρο demo"}
                             </Badge>
                           ) : (
-                            <Badge>
-                              {WEBSITE_STATUS_LABELS[lead.website_status]}
-                            </Badge>
+                            <Badge>{WEBSITE_STATUS_LABELS[lead.website_status]}</Badge>
                           )}
-                          {lead.estimated_deal_value ? (
-                            <Badge tone="accent">
-                              {formatEuro(lead.estimated_deal_value)}
-                            </Badge>
-                          ) : null}
+                          {lead.estimated_deal_value ? <Badge tone="accent">{formatEuro(lead.estimated_deal_value)}</Badge> : null}
                           {due ? <Badge tone="danger">Follow-up</Badge> : null}
-                          {lead.do_not_contact ? (
-                            <Badge tone="danger">Όχι επαφή</Badge>
-                          ) : null}
+                          {lead.do_not_contact ? <Badge tone="danger">Όχι επαφή</Badge> : null}
                         </div>
                         {/* Επιλογή σταδίου για touch συσκευές (χωρίς drag & drop) */}
                         <select
@@ -450,11 +474,13 @@ export function PipelineBoard({
                     );
                   })}
                   {items.length === 0 ? (
-                    <p className="px-2 py-6 text-center text-xs text-ink-600">
-                      Σύρε κάρτες εδώ
+                    <p className="rounded-lg border border-dashed border-ink-700 px-2 py-8 text-center text-xs text-ink-500">
+                      Άφησε την κάρτα εδώ
                     </p>
                   ) : null}
                 </div>
+                </>
+                )}
               </section>
             );
           })}
@@ -622,5 +648,13 @@ function countBy(
   for (const l of items) map.set(keyOf(l), (map.get(keyOf(l)) ?? 0) + 1);
   return [...map.entries()].sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "el"),
+  );
+}
+
+function CardIcon({ d }: { d: string }) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-500" aria-hidden>
+      <path d={d} />
+    </svg>
   );
 }

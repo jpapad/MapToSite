@@ -2,21 +2,34 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * Οι προεπιλογές πλάτους/ύψους (w-full, h-10) αφαιρούνται όταν το className δίνει δικές του.
+ * Χωρίς αυτό, στο Tailwind v4 π.χ. το w-full κερδίζει το w-52 και τα φίλτρα πιάνουν όλη τη γραμμή.
+ */
+function fieldClass(base: string, className?: string): string {
+  const own = (className ?? "").split(/\s+/).filter((t) => t && !t.includes(":"));
+  const overridden = (prefix: string) => own.some((t) => t.startsWith(prefix));
+  const kept = base
+    .split(/\s+/)
+    .filter((t) => !(t.startsWith("w-") && overridden("w-")) && !(t.startsWith("h-") && overridden("h-")));
+  return cn(kept.join(" "), className);
+}
+
 const FIELD =
   "w-full rounded-md border border-ink-700 bg-ink-900 px-3 text-sm text-ink-100 placeholder:text-ink-500 " +
   "transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40 disabled:opacity-60";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(FIELD, "h-10", className)} {...props} />;
+  return <input className={fieldClass(`${FIELD} h-10`, className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea className={cn(FIELD, "min-h-24 py-2 leading-relaxed", className)} {...props} />;
+  return <textarea className={fieldClass(`${FIELD} min-h-24 py-2 leading-relaxed`, className)} {...props} />;
 }
 
 export function Select({ className, children, ...props }: ComponentProps<"select">) {
   return (
-    <select className={cn(FIELD, "h-10 appearance-none bg-[length:12px] pr-8", className)} {...props}>
+    <select className={fieldClass(`${FIELD} h-10 appearance-none bg-[length:12px] pr-8`, className)} {...props}>
       {children}
     </select>
   );
@@ -26,7 +39,7 @@ export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, 
   return (
     <input
       type="checkbox"
-      className={cn("h-4 w-4 cursor-pointer rounded border-ink-600 bg-ink-900 accent-[#d7ff4d]", className)}
+      className={cn("h-4 w-4 cursor-pointer rounded border-ink-600 bg-ink-900 accent-[var(--color-accent)]", className)}
       {...props}
     />
   );
