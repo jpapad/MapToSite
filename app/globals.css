@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/*
+ * MapToSite Studio — dark editorial design tokens.
+ * Οι δημόσιες σελίδες demo (/d/[slug]) ορίζουν δικά τους CSS variables (--demo-*).
+ */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-literata), Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-friendly: var(--font-commissioner), var(--font-inter), sans-serif;
+  --font-wide: var(--font-roboto-flex), var(--font-inter), sans-serif;
+
+  --color-ink-950: #09090a;
+  --color-ink-900: #101012;
+  --color-ink-850: #151518;
+  --color-ink-800: #1b1b1f;
+  --color-ink-700: #26262c;
+  --color-ink-600: #34343c;
+  --color-ink-500: #55555f;
+  --color-ink-400: #8a8a95;
+  --color-ink-300: #b4b4bd;
+  --color-ink-200: #d9d9de;
+  --color-ink-100: #f3f3f0;
+
+  /* Ένα χρώμα έμφασης (πορτοκαλί) για ενέργειες· μωβ μόνο για ό,τι προτείνει η AI. */
+  --color-accent: #ff6b2c;
+  --color-accent-dim: #c2410c;
+  --color-accent-soft: #ff8a52;
+  --color-ai: #c4b5fd;
+  --color-ai-ink: #160f2e;
+  --color-ai-bg: #15121f;
+  --color-ai-line: #2e2645;
+  --color-danger: #f43f5e;
+  --color-warn: #ffc24b;
+  --color-ok: #4ade80;
+  --color-info: #7aa7ff;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--color-ink-950);
+  color: var(--color-ink-100);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-ink-950);
+}
+
+/* Φαρδιοί τίτλοι (Roboto Flex, wdth 151) */
+@utility font-wide {
+  font-family: var(--font-wide);
+  font-stretch: 151%;
+  font-variation-settings: "wdth" 151;
+  letter-spacing: -0.01em;
+}
+
+/* Λεπτές scrollbars για πίνακες / Kanban */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-600) transparent;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Δημόσιες σελίδες demo: φωτεινό/σκούρο scheme ανά demo */
+.demo-root {
+  color-scheme: light;
+}
+.demo-root[data-surface="dark"] {
+  color-scheme: dark;
+}
+
+/* Χάρτης ευκαιριών (MapLibre) σε σκούρο θέμα */
+.maplibregl-map {
+  font-family: var(--font-sans);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgb(9 9 10 / 0.75);
+  color: var(--color-ink-400);
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--color-ink-300);
+}
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1) opacity(0.6);
+}
